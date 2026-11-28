@@ -140,7 +140,7 @@ cp ci/workflows/20-ci.yml ci/workflows/21-cd.yml .github/workflows/
 git add .github/workflows/
 git commit -m "secure CI/CD: scans + OIDC deploy"
 git push
-gh run watch
+sleep 5 && gh run watch      # give GitHub a few seconds to start the run
 ```
 
 Notice the secure workflows **pin actions to a commit SHA**, use a

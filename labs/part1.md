@@ -182,13 +182,30 @@ named `KUBECONFIG_ADMIN`. Now trigger the pipeline with an empty commit:
 ```bash
 git commit --allow-empty -m "trigger the pipeline"
 git push
-gh run watch
+sleep 5 && gh run watch      # give GitHub a few seconds to start the run
 ```
 
 - `git push` sends the commit to GitHub, which starts the workflow.
-- `gh run watch` streams the run live in your terminal.
+- `gh run watch` streams the run live in your terminal. If it says
+  `found no in progress runs`, it ran too early: run `gh run watch` again,
+  or see past runs with `gh run list`.
 
-Watch it build and deploy to `dev`. `make status` shows the new version.
+Watch it test, build and deploy to `dev`. **You're done when** the run ends
+green and `make status` shows `dev  localhost:5001/kubenotes:dev  ready 1/1`.
+
+> **Why is my pod not new?** Check `kubectl -n dev get pods`: the pod's
+> `AGE` did **not** reset, and the deploy log says `deployment.apps/kubenotes
+> unchanged`. That is expected. The commit was empty, so the image is
+> identical, and the pipeline always deploys the same tag `kubenotes:dev`.
+> Kubernetes sees no change, so it keeps the old pod. Even a real code change
+> would not roll out on its own: that is the weakness marked
+> `(!) mutable tag, not a digest` in the workflow, and Part 3 fixes it by
+> deploying by digest. To get a fresh pod now:
+>
+> ```bash
+> kubectl -n dev rollout restart deploy/kubenotes
+> kubectl -n dev get pods     # new pod, AGE a few seconds
+> ```
 
 It is the only workflow that runs for now: the secure pipelines wait in
 `ci/workflows/` until you turn them on in Part 3 (Lab 14).
