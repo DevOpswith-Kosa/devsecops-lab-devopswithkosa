@@ -414,6 +414,206 @@ steals it, and Part 3 (Lab 12) replaces it with short-lived OIDC tokens.
 
 </details>
 
+### Interview questions — Part 1
+
+Questions like these come up in DevOps, platform and DevSecOps interviews.
+Everything you need to answer them, you did in Part 1. Answer out loud first,
+then open the model answer. Interviewers care less about exact wording than
+about whether you can **explain why** and give a **real example**.
+
+#### Fundamentals
+
+**1. What is CI/CD? What's the difference between continuous delivery and continuous deployment?**
+
+<details><summary>Model answer</summary>
+
+**CI (continuous integration):** every change is merged often and automatically
+built and tested, so problems show up minutes after a push. **Continuous
+delivery:** every change that passes is *ready* to release, but a human presses
+the button for production. **Continuous deployment:** every change that passes
+goes to production automatically, with no human step. *Example:* our Part 1
+pipeline does CI plus continuous deployment to `dev` on every push to `main`.
+</details>
+
+**2. Explain workflow, job, step and runner in GitHub Actions.**
+
+<details><summary>Model answer</summary>
+
+A **workflow** is the YAML file in `.github/workflows/` plus its triggers
+(`on:`). It contains one or more **jobs**; each job runs on one **runner** (the
+machine that executes it, chosen with `runs-on:`). A job is a list of
+**steps**, each either a shell command (`run:`) or a reusable action
+(`uses:`). Jobs run in parallel unless one `needs:` another.
+</details>
+
+**3. Image vs container vs registry?**
+
+<details><summary>Model answer</summary>
+
+An **image** is the packaged, read-only template (app + dependencies), built
+from a Dockerfile. A **container** is a running instance of an image. A
+**registry** stores and serves images (ECR, ACR, Artifact Registry, GHCR,
+Docker Hub; in our lab, `localhost:5001`). The pipeline pushes to the
+registry; the cluster pulls from it.
+</details>
+
+**4. Why use a multi-stage Dockerfile?**
+
+<details><summary>Model answer</summary>
+
+The first stage has the build tools (compilers, pip, headers); the final stage
+copies in only what's needed to *run*. The result is a smaller image with fewer
+packages, which means faster pulls and a smaller attack surface (fewer CVEs).
+</details>
+
+**5. Pod vs Deployment vs Service in Kubernetes?**
+
+<details><summary>Model answer</summary>
+
+A **Pod** is one or more containers scheduled together; it is disposable. A
+**Deployment** keeps the desired number of identical pods running and handles
+rolling updates and rollbacks. A **Service** gives those pods one stable
+network address and load-balances across them (in our lab a NodePort, reached
+at `localhost:8080`).
+</details>
+
+**6. Is a namespace a security boundary?**
+
+<details><summary>Model answer</summary>
+
+Not on its own. A namespace is a naming and organisation boundary. It becomes a
+real security boundary only when combined with **RBAC** (who can do what in it),
+**Pod Security** (what pods may run), **NetworkPolicies** (who can talk to
+whom) and **resource quotas**. Our `dev` and `prod` namespaces start with none
+of these, which is exactly what Part 2 exploits. In production, `dev` and
+`prod` usually live in separate clusters or cloud accounts.
+</details>
+
+#### Applied
+
+**7. GitHub-hosted vs self-hosted runners: when would you use each, and what are the risks?**
+
+<details><summary>Model answer</summary>
+
+**GitHub-hosted:** a fresh VM per job, patched by GitHub, nothing to maintain,
+but it can only reach public endpoints. **Self-hosted:** needed when the job
+must reach private networks (a private cluster, an internal registry), or needs
+special hardware. *Risk:* it runs whatever the workflow says, on your network,
+and a non-ephemeral runner keeps state between jobs. Never attach one to a
+public repo where fork pull requests can trigger it. Prefer ephemeral runners
+(one job, then destroyed), e.g. Actions Runner Controller on Kubernetes.
+</details>
+
+**8. How should a pipeline authenticate to a cluster or cloud? What's wrong with storing a kubeconfig as a secret?**
+
+<details><summary>Model answer</summary>
+
+A stored kubeconfig or access key is **long-lived** (ours: cluster-admin for
+about a year), usually **over-privileged**, and anyone who reads it once keeps
+access. The better pattern is **OIDC federation**: GitHub issues a short-lived
+signed token for each run, and the cloud (or cluster) trusts tokens only from a
+specific repo and branch, exchanging them for minutes-long, least-privilege
+credentials. Nothing is stored, so there's nothing to steal. Part 3, Lab 12
+builds this.
+</details>
+
+**9. Image tag vs digest: why does it matter?**
+
+<details><summary>Model answer</summary>
+
+A **tag** (`:dev`, `:latest`, `:1.4`) is a movable label; anyone with push
+access can point it at a different image. A **digest** (`@sha256:…`) is the
+hash of the image content and can never change. Deploying by digest guarantees
+that what runs is exactly what was built, scanned and approved. It also makes
+every deploy a visible change, so Kubernetes always rolls out the new version.
+</details>
+
+**10. How does a Deployment roll out a new version, and how do you roll back?**
+
+<details><summary>Model answer</summary>
+
+Changing the pod template (for example the image) triggers a **rolling
+update**: new pods start, and old ones are removed once the new ones are ready,
+following `maxSurge`/`maxUnavailable`. `kubectl rollout status` waits for it to
+finish; readiness probes decide when a pod counts as ready. To roll back:
+`kubectl rollout undo deploy/<name>` (or `--to-revision=N`), or, in GitOps,
+revert the commit.
+</details>
+
+**11. Your pipeline is green, but the running pod didn't change. How do you troubleshoot?**
+
+<details><summary>Model answer</summary>
+
+Check the deploy log: does it say `deployment ... unchanged`? Compare the
+deployed image with what was built: `kubectl get deploy -o
+jsonpath='{..image}'` and the pod's `imageID`. The classic cause is a
+**mutable tag**: the same tag means an unchanged spec, so no rollout (exactly
+what you saw in Lab 5). Fixes: deploy by digest or a unique tag per commit
+(the commit SHA); short-term, `kubectl rollout restart`. Also check
+`imagePullPolicy`, because a node may reuse a cached image under the same tag.
+</details>
+
+**12. What does "build once, deploy many" mean?**
+
+<details><summary>Model answer</summary>
+
+Build the image **once**, then promote that *same* artifact (same digest)
+through dev → staging → prod, changing only configuration. Rebuilding per
+environment can produce a different image than the one you tested. It also
+keeps a clear audit trail: prod runs the exact digest that passed every check.
+</details>
+
+#### Design and senior-level
+
+**13. Design a CI/CD pipeline for a team deploying to EKS (or AKS/GKE).**
+
+<details><summary>Model answer</summary>
+
+Pull request → CI runs lint, unit tests, SAST, dependency and secret scans →
+review and merge to `main` → build the image once, scan it, generate an SBOM,
+sign it, push to ECR → deploy to `dev` using OIDC (no stored keys) → automated
+smoke tests → staging → **manual approval** (GitHub Environments with required
+reviewers) → prod, deployed **by digest** → monitoring and alerts on the
+rollout. On the cluster side: admission policies (Gatekeeper/Kyverno) so only
+signed images from your registry can run, and Pod Security `restricted`.
+</details>
+
+**14. Push-based deployment (kubectl from CI) vs GitOps (Argo CD/Flux): trade-offs?**
+
+<details><summary>Model answer</summary>
+
+**Push** (what Part 1 does): simple, but CI needs cluster credentials, and the
+cluster can drift from git without anyone noticing. **GitOps / pull:** an agent
+*inside* the cluster pulls the desired state from git and keeps it in sync. CI
+never needs cluster credentials, drift is corrected automatically, and git is
+the audit log (rollback = `git revert`). The cost is another system to run and
+learn. Most teams at scale choose GitOps for clusters.
+</details>
+
+**15. Our workflow has `permissions: write-all` and `uses: actions/checkout@v5`. What would you change, and why?**
+
+<details><summary>Model answer</summary>
+
+Set the `GITHUB_TOKEN` to **least privilege**: `permissions: contents: read` at
+the top, and grant more only to the job that needs it (e.g. `id-token: write`
+for OIDC). **Pin actions to a full commit SHA** instead of a tag, because a tag
+can be moved to malicious code (a supply-chain attack) and the job runs with
+your secrets. Tools like Dependabot can keep the pinned SHAs up to date.
+Part 3, Lab 14 does both.
+</details>
+
+**16. How would you keep a pipeline fast as the project grows?**
+
+<details><summary>Model answer</summary>
+
+Cache dependencies and Docker layers (order the Dockerfile so rarely-changing
+layers come first), run independent jobs in parallel (tests and scans), only run
+what changed (path filters, monorepo tooling), use smaller base images, and
+fail fast: put the cheapest checks first. Measure before optimising: look at
+which steps actually take the time.
+</details>
+
+
 ### What's wrong with it (the Part 2 preview)
 
 - the runner executes on your machine with broad access
