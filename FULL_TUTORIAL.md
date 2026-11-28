@@ -566,12 +566,158 @@ marked `(!)` is a weakness. In Part 2 you exploit them.
 
 ---
 
+## Part 1 recap — what you learned
+
+Stop here for ten minutes before Part 2. This section ties the five labs
+together: what you built, how the pipeline works, and how the same thing looks
+in a real company running in the cloud.
+
+### What you did, lab by lab
+
+| Lab | What you did | Why it matters |
+|---|---|---|
+| 0 | Installed docker, kind, kubectl, git, make, gh | The toolbox every pipeline needs |
+| 1 | Copied the course into your own repo `practice-lab-<name>` | GitHub only runs workflows from the root of *your* repo |
+| 2 | `make up`: a local registry + a kind cluster with `dev` and `prod` | The two places a pipeline delivers to: an **artifact store** and a **runtime** |
+| 3 | Ran test → build → push → deploy **by hand** | Every pipeline is just these commands, run automatically |
+| 4 | Registered a **self-hosted runner** on your machine | The worker that executes the pipeline, and can reach your cluster |
+| 5 | Pushed a commit and watched the pipeline deploy to `dev` | **Continuous delivery**: every push to `main` ends up running |
+
 ### What you built
 
-- a reproducible build (pinned deps, a multi-stage Dockerfile, a non-root image)
-- a local registry as the artifact store
-- a kind cluster with dev/prod namespaces
-- a pipeline that deploys on every push
+```mermaid
+flowchart LR
+  dev([You]) -- git push --> gh[GitHub repo<br/>practice-lab-name]
+  gh -- "job: 10-ci-insecure.yml" --> runner
+
+  subgraph laptop[Your laptop / WSL]
+    runner[Self-hosted runner]
+    reg[(Local registry<br/>localhost:5001)]
+    subgraph kind[kind cluster: devsecops]
+      devns[namespace dev<br/>kubenotes pod]
+      prodns[namespace prod<br/>empty for now]
+    end
+    runner -- "docker push" --> reg
+    runner -- "kubectl apply<br/>(admin kubeconfig secret)" --> devns
+    reg -- "image pull" --> devns
+  end
+
+  browser([curl / browser]) -- "localhost:8080" --> devns
+```
+
+| Piece | What it is here | Its job in any pipeline |
+|---|---|---|
+| **kubenotes** | A small Python (Flask) notes API in `app/` | The thing being delivered |
+| **Dockerfile** | Multi-stage build, pinned dependencies | Turns source code into a portable **image** |
+| **Registry** `localhost:5001` | A `registry` container on your machine | Stores built images (the **artifacts**) |
+| **kind cluster** `devsecops` | Kubernetes running inside Docker | Where the app runs |
+| **Namespaces** `dev`, `prod` | Two isolated areas in one cluster | Stand-ins for separate environments |
+| **Self-hosted runner** | GitHub's runner program on your laptop | Executes the workflow's steps |
+| **Workflow** `.github/workflows/10-ci-insecure.yml` | The pipeline, written as YAML | Says *what* runs, *when*, and *where* |
+| **Secret** `KUBECONFIG_ADMIN` | Your cluster's admin credential, stored in GitHub | Lets the pipeline talk to the cluster |
+
+### The pipeline, step by step
+
+```mermaid
+flowchart LR
+  A[git push<br/>to main] --> B[Checkout<br/>code]
+  B --> C[Test<br/>make test]
+  C --> D[Build image<br/>docker build]
+  D --> E[Push image<br/>to registry]
+  E --> F[Deploy to dev<br/>kubectl apply]
+  F --> G[Wait for rollout<br/>rollout status]
+```
+
+| Stage | The exact line in `10-ci-insecure.yml` | What happens | If it fails |
+|---|---|---|---|
+| **Trigger** | `on: push: branches: [main]` | Any push to `main` starts a run | Nothing runs |
+| **Where** | `runs-on: [self-hosted, devsecops]` | GitHub hands the job to *your* runner | The job waits in "Queued" (is the runner running? `make status`) |
+| **Checkout** | `uses: actions/checkout@v5` | Downloads the commit onto the runner | — |
+| **Test** | `make test` | pytest runs in a Python container | The pipeline stops: broken code never ships |
+| **Build** | `docker build -t …:dev -t …:$SHA app` | Builds the image, tagged `dev` and with the commit SHA | Stops: no image |
+| **Push** | `docker push …` | Uploads both tags to `localhost:5001` | Stops: the cluster can't pull it |
+| **Deploy** | `kubectl -n dev apply -f k8s/insecure/` + `set image` | Updates the Deployment in `dev` | Stops: check the kubeconfig secret |
+| **Verify** | `kubectl rollout status --timeout=120s` | Waits until the new pod is ready | Fails the run if the pod never becomes ready |
+
+**CI vs CD.** *Continuous Integration* is the first half: every change is
+automatically tested and built, so you find problems minutes after the push.
+*Continuous Delivery/Deployment* is the second half: every good build is
+automatically shipped to an environment. Your pipeline does both in one job.
+
+### This lab vs a real cloud pipeline
+
+Everything here is a **local simulation** of what a company runs in the cloud.
+The ideas are identical; only the hosting changes.
+
+| In this lab | In a real company (cloud) | Examples |
+|---|---|---|
+| kind cluster on your laptop | Managed Kubernetes | Amazon EKS, Azure AKS, Google GKE |
+| Registry at `localhost:5001` | Managed container registry | Amazon ECR, Azure ACR, Google Artifact Registry, GHCR, Docker Hub |
+| Self-hosted runner on your laptop | GitHub-hosted runners (fresh VM per job), or a self-hosted runner fleet inside the company network | `ubuntu-latest`, Actions Runner Controller on Kubernetes |
+| `dev` and `prod` **namespaces** in one cluster | Separate clusters, often in separate cloud accounts | `dev-cluster` in a dev account, `prod-cluster` in a prod account |
+| Admin kubeconfig stored as a GitHub secret | **OIDC federation**: short-lived tokens, no stored secret | AWS IAM role for GitHub OIDC, Azure workload identity federation, GCP Workload Identity Federation *(you build this in Part 3, Lab 12)* |
+| `kubectl apply` from the pipeline | Helm / Kustomize, often **GitOps** (the cluster pulls its desired state from git) | Argo CD, Flux |
+| `localhost:8080` through a NodePort | Load balancer + Ingress + DNS + TLS certificate | AWS ALB, Azure Application Gateway, NGINX Ingress, cert-manager |
+| Mutable tag `:dev` | Immutable tag (commit SHA) or **digest** | `app@sha256:…` *(Part 3)* |
+| Push to `main` deploys straight away | Pull request + review, then deploy to dev → staging → **manual approval** → prod | GitHub Environments with required reviewers |
+| No scanning | Security gates on every run | SAST, dependency scan, image scan, IaC scan, secret scan *(Part 3)* |
+| `make status` / `kubectl get pods` | Monitoring, logs and alerts | Prometheus + Grafana, CloudWatch, Azure Monitor, Datadog |
+
+A typical production pipeline in the cloud looks like this. Compare it with
+yours above: the backbone (test → build → push → deploy) is the same.
+
+```mermaid
+flowchart LR
+  PR[Pull request] --> CI[CI: lint, test,<br/>SAST, dependency scan]
+  CI --> Review[Code review<br/>+ merge to main]
+  Review --> Build[Build image,<br/>scan + sign it]
+  Build --> Reg[(Cloud registry<br/>ECR / ACR / GAR)]
+  Reg --> Dev[Deploy to dev<br/>via OIDC]
+  Dev --> Stg[Deploy to staging<br/>+ smoke tests]
+  Stg --> Approve{Manual<br/>approval}
+  Approve --> Prod[Deploy to prod<br/>by digest]
+  Prod --> Mon[Monitor + alert]
+```
+
+### Commands you used in Part 1
+
+| Command | What it does |
+|---|---|
+| `make doctor` | Checks the machine: tools, versions, Docker, RAM, ports, gh login |
+| `make up` / `make down` | Create / delete the registry and the kind cluster |
+| `make status` | Dashboard: registry, cluster, runner, what runs in `dev` and `prod` |
+| `make test` | Unit tests (pytest) in a container |
+| `make build push` | Build the image, push it, print its digest |
+| `make deploy-insecure` | Deploy the Part 1 manifests to `dev` by hand |
+| `make runner-install` / `make runner-start` | Register / start the self-hosted runner for this repo |
+| `gh secret set KUBECONFIG_ADMIN` | Store the cluster credential as a repo secret |
+| `git push` then `gh run watch` | Trigger the pipeline and follow it live |
+| `gh run list` / `gh run view <id> --log` | List past runs / read a run's full log |
+| `kubectl -n dev get pods` | See the app's pods |
+| `kubectl -n dev rollout restart deploy/kubenotes` | Force a fresh pod with the same image |
+| `curl localhost:8080/version` | Talk to the running app |
+
+### What a pipeline needs (checklist)
+
+To build this kind of pipeline anywhere, you always need these six things:
+
+1. **Source repo** with the code, the Dockerfile and the deployment manifests (here: your `practice-lab-<name>`).
+2. **Pipeline definition**: the workflow YAML (here: `10-ci-insecure.yml`).
+3. **A runner** that can reach both the registry and the cluster.
+4. **A registry** to store images.
+5. **A cluster** (or any runtime) to deploy to.
+6. **Credentials** for the runner to push and deploy, ideally short-lived (Part 3).
+
+### Check yourself
+
+You're ready for Part 2 if you can answer these without looking:
+
+1. What triggers the pipeline, and where does the job actually run?
+2. Why couldn't a GitHub-hosted (cloud) runner deploy to your kind cluster?
+3. What stops a broken commit from being deployed?
+4. Why did an empty commit *not* give you a new pod? (Hint: `:dev`.)
+5. Which file holds the cluster credential, and how long is it valid for?
+6. Name the cloud services that would replace kind, the local registry and the kubeconfig secret.
 
 ### What's wrong with it (the Part 2 preview)
 
