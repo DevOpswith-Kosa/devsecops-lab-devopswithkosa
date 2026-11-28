@@ -368,6 +368,52 @@ You're ready for Part 2 if you can answer these without looking:
 5. Which file holds the cluster credential, and how long is it valid for?
 6. Name the cloud services that would replace kind, the local registry and the kubeconfig secret.
 
+<details>
+<summary><b>Show answers</b> (try first, then check)</summary>
+
+**1. What triggers the pipeline, and where does the job run?**
+A push to `main` (`on: push: branches: [main]`), or a manual run
+(`workflow_dispatch`). The job runs on **your self-hosted runner on your own
+machine** (`runs-on: [self-hosted, devsecops]`), not on GitHub's servers.
+GitHub only decides *when* to run; your machine does the work.
+
+**2. Why couldn't a GitHub-hosted runner deploy to your kind cluster?**
+The cluster (`127.0.0.1:6443`) and the registry (`localhost:5001`) exist only
+on your machine. A GitHub-hosted runner is a VM in GitHub's cloud, where
+`localhost` means *that VM*. It has no network path to your laptop, so it can
+reach neither. That is why Lab 4 puts the runner on your machine.
+
+**3. What stops a broken commit from being deployed?**
+The **Test** step (`make test`) runs before build and deploy. If a test fails,
+the job stops and nothing is built or deployed. `kubectl rollout status
+--timeout=120s` is a second safety net: if the new pod never becomes ready,
+the run fails. Tests are the *only* gate in Part 1; Part 3 adds security scans.
+
+**4. Why did an empty commit not give you a new pod?**
+No code changed, so the image is identical, and the pipeline always deploys
+the same **mutable tag** `kubenotes:dev`. Kubernetes sees the Deployment is
+`unchanged` and keeps the old pod. Even a real code change would not roll out
+on its own for the same reason: the weakness `(!) mutable tag, not a digest`,
+fixed in Part 3 by deploying **by digest** (`@sha256:…`).
+
+**5. Which file holds the cluster credential, and how long is it valid?**
+The **kubeconfig** for the `kind-devsecops` context. Lab 5 exports it and
+stores it as the GitHub secret **`KUBECONFIG_ADMIN`**; each run writes it to
+`/tmp/kubeconfig` on the runner. It holds a **cluster-admin client certificate
+valid for about a year** (kubeadm's default) that cannot easily be revoked.
+Whoever copies it controls the cluster for that whole time: Part 2's attack A1
+steals it, and Part 3 (Lab 12) replaces it with short-lived OIDC tokens.
+
+**6. Which cloud services would replace kind, the registry and the kubeconfig secret?**
+
+| In this lab | In the cloud |
+|---|---|
+| kind cluster | Amazon EKS, Azure AKS, Google GKE |
+| `localhost:5001` registry | Amazon ECR, Azure ACR, Google Artifact Registry, GHCR |
+| `KUBECONFIG_ADMIN` secret | GitHub **OIDC federation** with the cloud's identity service (AWS IAM role for GitHub OIDC, Azure workload identity federation, GCP Workload Identity Federation): short-lived tokens, no stored secret |
+
+</details>
+
 ### What's wrong with it (the Part 2 preview)
 
 - the runner executes on your machine with broad access
