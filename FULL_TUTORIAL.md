@@ -11,12 +11,59 @@ with the table of contents. **Every command is copy-paste ready.**
 
 ## Contents
 
-1. **Getting started** — what you build, machine setup, the plan
-2. **Part 1** — build a plain CI/CD pipeline
-3. **Part 2** — attack it (how each hack works, then the exact lab steps)
-4. **Part 3** — make it DevSecOps (close every hole)
-5. **Part 4** — detect & respond, with AI
-6. **Appendix** — troubleshooting, scenarios & glossary
+- **[Getting started](#getting-started)**
+  - [1. What you are going to build (the big picture)](#1-what-you-are-going-to-build-the-big-picture)
+  - [2. Who this is for / what you need to know](#2-who-this-is-for--what-you-need-to-know)
+  - [3. Set up your machine (do this once)](#3-set-up-your-machine-do-this-once)
+  - [4. The one-time project setup (Labs 0–2)](#4-the-one-time-project-setup-labs-02)
+  - [5. The learning plan — four parts, checkpointed](#5-the-learning-plan--four-parts-checkpointed)
+  - [6. Suggested schedules](#6-suggested-schedules)
+- **[Part 1 — A plain CI/CD pipeline](#part-1--a-plain-cicd-pipeline)**
+  - [Lab 0 — Prerequisites](#lab-0--prerequisites)
+  - [Lab 1 — Make the lab your own repository](#lab-1--make-the-lab-your-own-repository)
+  - [Lab 2 — Bring up the platform](#lab-2--bring-up-the-platform)
+  - [Lab 3 — Build, test and deploy by hand](#lab-3--build-test-and-deploy-by-hand)
+  - [Lab 4 — Put a self-hosted runner on your machine](#lab-4--put-a-self-hosted-runner-on-your-machine)
+  - [Lab 5 — The automated pipeline (insecure)](#lab-5--the-automated-pipeline-insecure)
+  - [Part 1 recap — what you learned](#part-1-recap--what-you-learned)
+  - [References for Part 1](#references-for-part-1)
+- **[Part 2 — Attack it: how each hack works, step by step](#part-2--attack-it-how-each-hack-works-step-by-step)**
+  - [4.1 Attack A1 — poison the pipeline, steal the cluster credential](#41-attack-a1--poison-the-pipeline-steal-the-cluster-credential)
+  - [4.2 Attack A2 — own the workload, then the namespace](#42-attack-a2--own-the-workload-then-the-namespace)
+  - [4.3 Attack A3 — swap the image without touching git](#43-attack-a3--swap-the-image-without-touching-git)
+- **[Part 2 — the exact copy-paste lab steps](#part-2--the-exact-copy-paste-lab-steps)**
+  - [Lab 6 — See the injection mechanism (no GitHub needed)](#lab-6--see-the-injection-mechanism-no-github-needed)
+  - [Lab 7 — Arm the vulnerable workflow](#lab-7--arm-the-vulnerable-workflow)
+  - [Lab 8 — A1: poison the pipeline, steal the cluster credential](#lab-8--a1-poison-the-pipeline-steal-the-cluster-credential)
+  - [Lab 9 — A2: own the workload and the namespace](#lab-9--a2-own-the-workload-and-the-namespace)
+  - [Lab 10 — A3: swap the image without touching git](#lab-10--a3-swap-the-image-without-touching-git)
+  - [What you proved](#what-you-proved)
+  - [References for Part 2](#references-for-part-2)
+- **[Part 3 — Make it a DevSecOps pipeline](#part-3--make-it-a-devsecops-pipeline)**
+  - [Lab 11 — Harden the workload  *(closes A2)*](#lab-11--harden-the-workload--closes-a2)
+  - [Lab 12 — Replace the stolen-able kubeconfig with OIDC federation  *(closes A1's prize)*](#lab-12--replace-the-stolen-able-kubeconfig-with-oidc-federation--closes-a1s-prize)
+  - [Lab 13 — Remove the injection, fix the input handling  *(closes A1)*](#lab-13--remove-the-injection-fix-the-input-handling--closes-a1)
+  - [Lab 14 — Turn on the scans and secure the pipeline itself](#lab-14--turn-on-the-scans-and-secure-the-pipeline-itself)
+  - [Lab 15 — Enforce Pod Security  *(closes A2 for any pod)*](#lab-15--enforce-pod-security--closes-a2-for-any-pod)
+  - [Lab 16 — Admission policy with OPA Gatekeeper  *(closes A2 rogue pods, A3)*](#lab-16--admission-policy-with-opa-gatekeeper--closes-a2-rogue-pods-a3)
+  - [Lab 16b — Measure against the standards: Kubescape + CIS benchmark](#lab-16b--measure-against-the-standards-kubescape--cis-benchmark)
+  - [Lab 17 — Sign and verify images  *(closes A3)*](#lab-17--sign-and-verify-images--closes-a3)
+  - [Lab 17b — Dynamic scan the running app (DAST)](#lab-17b--dynamic-scan-the-running-app-dast)
+  - [What you built: security-first architecture](#what-you-built-security-first-architecture)
+  - [References for Part 3](#references-for-part-3)
+- **[Part 4 — Detect & respond, with AI (AIOps)](#part-4--detect--respond-with-ai-aiops)**
+  - [Lab 18 — Detect the attack in the audit log](#lab-18--detect-the-attack-in-the-audit-log)
+  - [Lab 19 — AI incident response](#lab-19--ai-incident-response)
+  - [Lab 20 — AI build doctor](#lab-20--ai-build-doctor)
+  - [Lab 21 — AI security triage](#lab-21--ai-security-triage)
+  - [Lab 22 (optional, advanced) — runtime detection with Falco](#lab-22-optional-advanced--runtime-detection-with-falco)
+  - [What you built: AIOps](#what-you-built-aiops)
+  - [References for Part 4](#references-for-part-4)
+- **[Appendix — troubleshooting, scenarios & glossary](#appendix--troubleshooting-scenarios--glossary)**
+  - [7. When it doesn't work (the playbook)](#7-when-it-doesnt-work-the-playbook)
+  - [8. Keep track of your progress](#8-keep-track-of-your-progress)
+  - [9. After the labs — the 10 case scenarios](#9-after-the-labs--the-10-case-scenarios)
+  - [10. Mini-glossary (for the brand-new)](#10-mini-glossary-for-the-brand-new)
 
 ---
 
@@ -258,6 +305,9 @@ you the goal, the time, and how to know you finished.
 Legend: ⏱ rough time · 🎯 the checkpoint that proves you're done.
 
 ### Part 1 — Build a plain CI/CD pipeline → `labs/part1.md`
+
+[Go to Part 1 on this page →](#part-1--a-plain-cicd-pipeline)
+
 **You play:** a platform engineer. **⏱ ~2 hours.**
 Get code from a commit to a running pod, automatically — with **no** security
 yet. You build the "happy path" so later parts have something real to attack
@@ -271,6 +321,9 @@ and harden.
 `curl localhost:8080/version` answers from the cluster.
 
 ### Part 2 — Attack it → `labs/part2.md` + `attack/`
+
+[Go to Part 2 on this page →](#part-2--attack-it-how-each-hack-works-step-by-step)
+
 **You play:** the attacker. **⏱ ~2–3 hours.**
 Break the pipeline you just built, the way a real attacker would. **Only ever
 against your own local cluster.**
@@ -288,6 +341,9 @@ changed what's running in the cluster *without going through the pipeline*. Run
 > anything you don't own.
 
 ### Part 3 — Govern (make it DevSecOps) → `labs/part3.md`
+
+[Go to Part 3 on this page →](#part-3--make-it-a-devsecops-pipeline)
+
 **You play:** a DevSecOps engineer. **⏱ ~4–5 hours (the biggest part).**
 Close every hole from Part 2. Crucially, **each control answers an attack you
 already ran.**
@@ -307,6 +363,9 @@ already ran.**
 deploy, and a signed image deploys by digest and serves (`make deploy ENV=dev`).
 
 ### Part 4 — Detect & respond (with AI) → `labs/part4.md`
+
+[Go to Part 4 on this page →](#part-4--detect--respond-with-ai-aiops)
+
 **You play:** an SRE / incident responder. **⏱ ~2–3 hours.**
 Controls can still be bypassed — so now something watches and tells you.
 
@@ -719,6 +778,26 @@ You're ready for Part 2 if you can answer these without looking:
 5. Which file holds the cluster credential, and how long is it valid for?
 6. Name the cloud services that would replace kind, the local registry and the kubeconfig secret.
 
+### References for Part 1
+
+- [GitHub Actions documentation](https://docs.github.com/en/actions)
+- [Workflow syntax for GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
+- [Self-hosted runners](https://docs.github.com/en/actions/concepts/runners/self-hosted-runners)
+- [Using secrets in GitHub Actions](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+- [kind: quick start](https://kind.sigs.k8s.io/docs/user/quick-start/)
+- [kind: local registry](https://kind.sigs.k8s.io/docs/user/local-registry/)
+- [Kubernetes Deployments](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/)
+- [Kubernetes Namespaces](https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/)
+- [Kubernetes Services](https://kubernetes.io/docs/concepts/services-networking/service/)
+- [Docker multi-stage builds](https://docs.docker.com/build/building/multi-stage/)
+- [pytest](https://docs.pytest.org/)
+- [Cloud equivalents: Amazon EKS](https://docs.aws.amazon.com/eks/)
+- [Cloud equivalents: Azure AKS](https://learn.microsoft.com/en-us/azure/aks/)
+- [Cloud equivalents: Google GKE](https://cloud.google.com/kubernetes-engine/docs)
+- [Cloud equivalents: Amazon ECR](https://docs.aws.amazon.com/ecr/)
+- [GitOps: Argo CD](https://argo-cd.readthedocs.io/)
+- [GitOps: Flux](https://fluxcd.io/flux/)
+
 ### What's wrong with it (the Part 2 preview)
 
 - the runner executes on your machine with broad access
@@ -727,7 +806,7 @@ You're ready for Part 2 if you can answer these without looking:
 - the deployment runs as root with a powerful token inside the pod
 - images deploy by a **mutable tag**, so "what's running" can change silently
 
-→ Continue to **`labs/part2.md`** and attack it.
+**Next:** [Part 2 — Attack it →](#part-2--attack-it-how-each-hack-works-step-by-step) · [↑ Contents](#contents)
 
 
 ---
@@ -736,7 +815,7 @@ You're ready for Part 2 if you can answer these without looking:
 
 This is the chapter students ask about most, so here is **how each attack
 actually works**, not just the command to run. Full command list:
-[`labs/part2.md`](labs/part2.md). Read [`attack/README.md`](attack/README.md)
+[Part 2 — the exact copy-paste lab steps](#part-2--the-exact-copy-paste-lab-steps) (below). Read [`attack/README.md`](attack/README.md)
 first.
 
 Each attack maps to an OWASP CI/CD Top-10 risk and is fixed later in Part 3.
@@ -919,7 +998,7 @@ in Part 4 you re-run these attacks against the hardened cluster to watch them
 **What this part is:** you have a working pipeline; now you prove it isn't safe.
 Three attacks, each mapping to an OWASP CI/CD Top-10 risk, each fixed later in
 Part 3. For the *why each attack works* explanation in plain English, see
-[`../GUIDE.md`](../GUIDE.md) section 4 — this file is the hands-on version.
+[Part 2 — how each hack works](#part-2--attack-it-how-each-hack-works-step-by-step) above — this section is the hands-on version.
 
 **The attacker box.** First start a stand-in for "the attacker's server":
 
@@ -1058,7 +1137,17 @@ attack/attacker-box.sh stop
 Keep the vulnerable workflow for now. In Part 3 you'll fix each hole and, in
 Part 4, re-run these attacks to watch them fail or get caught.
 
-→ Continue to **`labs/part3.md`**.
+### References for Part 2
+
+- [OWASP Top 10 CI/CD Security Risks](https://owasp.org/www-project-top-10-ci-cd-security-risks/)
+- [GitHub Actions: script injections](https://docs.github.com/en/actions/concepts/security/script-injections)
+- [GitHub Security Lab: untrusted input in workflows](https://securitylab.github.com/resources/github-actions-untrusted-input/)
+- [OWASP Top 10 (web apps)](https://owasp.org/Top10/)
+- [Kubernetes RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+- [Kubernetes service accounts](https://kubernetes.io/docs/concepts/security/service-accounts/)
+- [MITRE ATT&CK: Containers matrix](https://attack.mitre.org/matrices/enterprise/containers/)
+
+**Next:** [Part 3 — Make it a DevSecOps pipeline →](#part-3--make-it-a-devsecops-pipeline) · [↑ Contents](#contents)
 
 
 ---
@@ -1344,7 +1433,29 @@ app *behaves* right.
 | gap vs. standards | Kubescape (NSA/MITRE) + kube-bench (CIS Benchmark) | 16b |
 | vulnerable running app | OWASP ZAP dynamic scan (DAST) | 17b |
 
-→ Continue to **`labs/part4.md`** to catch the next attempt.
+### References for Part 3
+
+- [GitHub Actions OIDC](https://docs.github.com/en/actions/concepts/security/openid-connect)
+- [Security hardening for GitHub Actions](https://docs.github.com/en/actions/reference/security/secure-use)
+- [Kubernetes Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+- [Kubernetes Pod Security Admission](https://kubernetes.io/docs/concepts/security/pod-security-admission/)
+- [Kubernetes securityContext](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/)
+- [OPA Gatekeeper](https://open-policy-agent.github.io/gatekeeper/website/docs/)
+- [Conftest](https://www.conftest.dev/)
+- [Trivy](https://trivy.dev/)
+- [Semgrep](https://semgrep.dev/docs/)
+- [Gitleaks](https://github.com/gitleaks/gitleaks)
+- [Hadolint](https://github.com/hadolint/hadolint)
+- [actionlint](https://github.com/rhysd/actionlint)
+- [zizmor](https://docs.zizmor.sh/)
+- [Kubescape](https://kubescape.io/docs/)
+- [kube-bench](https://github.com/aquasecurity/kube-bench)
+- [CIS Kubernetes Benchmark](https://www.cisecurity.org/benchmark/kubernetes)
+- [Sigstore cosign](https://docs.sigstore.dev/)
+- [OWASP ZAP](https://www.zaproxy.org/docs/)
+- [SLSA supply-chain framework](https://slsa.dev/)
+
+**Next:** [Part 4 — Detect & respond →](#part-4--detect--respond-with-ai-aiops) · [↑ Contents](#contents)
 
 
 ---
@@ -1485,6 +1596,16 @@ Re-run all three Part 2 attacks against the finished platform:
 
 That gap — between Part 1 and now — is the whole course.
 
+### References for Part 4
+
+- [Kubernetes auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)
+- [Falco](https://falco.org/docs/)
+- [MITRE ATT&CK](https://attack.mitre.org/)
+- [NIST SP 800-61: incident response](https://csrc.nist.gov/pubs/sp/800/61/r3/final)
+- [OWASP Top 10 for LLM applications](https://genai.owasp.org/llm-top-10/)
+
+**Next:** [Appendix — troubleshooting, scenarios & glossary →](#appendix--troubleshooting-scenarios--glossary) · [↑ Contents](#contents)
+
 
 ---
 
@@ -1585,6 +1706,6 @@ See [`scenarios/README.md`](scenarios/README.md) for the full list.
 
 ---
 
-Ready? Go to **Section 3**, then open **[`labs/part1.md`](labs/part1.md)** and
+Ready? Go to **[Section 3](#3-set-up-your-machine-do-this-once)**, then **[Part 1](#part-1--a-plain-cicd-pipeline)** and
 start building. Take your time, read the "what this did" notes, and don't skip
 the attacks — they're what make the defenses make sense.
