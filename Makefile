@@ -42,14 +42,14 @@ down: ## Delete the cluster and the registry
 	@platform/down.sh
 status: ## What is running, and which version is deployed where
 	@platform/status.sh
-oidc: ## Trust GitHub Actions OIDC tokens from this repo (or REPO=owner/name) (Part 2)
+oidc: ## Trust GitHub Actions OIDC tokens from this repo (or REPO=owner/name) (Part 3)
 	@platform/oidc.sh "$(or $(REPO),$(shell gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null))"
 oidc-vars: ## Store the cluster address + CA as GitHub repo variables (needs gh)
 	@repo=$$(cat .local/github-repo); \
 	gh variable set KIND_API_SERVER --repo "$$repo" --body "https://127.0.0.1:6443"; \
 	gh variable set KIND_AUDIENCE   --repo "$$repo" --body "kind-$(CLUSTER_NAME)"; \
 	gh variable set KIND_CA_DATA    --repo "$$repo" --body "$$(base64 < .local/cluster-ca.crt | tr -d '\n')"
-gatekeeper: ## Install OPA Gatekeeper + the admission policies (Part 2)
+gatekeeper: ## Install OPA Gatekeeper + the admission policies (Part 3)
 	@platform/gatekeeper.sh
 
 ## Self-hosted GitHub Actions runner (on this machine)

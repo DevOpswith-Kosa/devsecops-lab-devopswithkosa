@@ -32,13 +32,17 @@ with the table of contents. **Every command is copy-paste ready.**
   - [4.1 Attack A1 — poison the pipeline, steal the cluster credential](#41-attack-a1--poison-the-pipeline-steal-the-cluster-credential)
   - [4.2 Attack A2 — own the workload, then the namespace](#42-attack-a2--own-the-workload-then-the-namespace)
   - [4.3 Attack A3 — swap the image without touching git](#43-attack-a3--swap-the-image-without-touching-git)
+  - [4.4 Attack A4 — break in through the app itself (RCE + SQLi)](#44-attack-a4--break-in-through-the-app-itself-rce--sqli)
 - **[Part 2 — the exact copy-paste lab steps](#part-2--the-exact-copy-paste-lab-steps)**
   - [Lab 6 — See the injection mechanism (no GitHub needed)](#lab-6--see-the-injection-mechanism-no-github-needed)
   - [Lab 7 — Arm the vulnerable workflow](#lab-7--arm-the-vulnerable-workflow)
   - [Lab 8 — A1: poison the pipeline, steal the cluster credential](#lab-8--a1-poison-the-pipeline-steal-the-cluster-credential)
   - [Lab 9 — A2: own the workload and the namespace](#lab-9--a2-own-the-workload-and-the-namespace)
   - [Lab 10 — A3: swap the image without touching git](#lab-10--a3-swap-the-image-without-touching-git)
+  - [Lab 10b — A4: break in through the app itself (RCE + SQLi)](#lab-10b--a4-break-in-through-the-app-itself-rce--sqli)
   - [What you proved](#what-you-proved)
+  - [Part 2 recap — what you learned](#part-2-recap--what-you-learned)
+  - [Interview questions — Part 2](#interview-questions--part-2)
   - [References for Part 2](#references-for-part-2)
 - **[Part 3 — Make it a DevSecOps pipeline](#part-3--make-it-a-devsecops-pipeline)**
   - [Lab 11 — Harden the workload  *(closes A2)*](#lab-11--harden-the-workload--closes-a2)
@@ -51,6 +55,8 @@ with the table of contents. **Every command is copy-paste ready.**
   - [Lab 17 — Sign and verify images  *(closes A3)*](#lab-17--sign-and-verify-images--closes-a3)
   - [Lab 17b — Dynamic scan the running app (DAST)](#lab-17b--dynamic-scan-the-running-app-dast)
   - [What you built: security-first architecture](#what-you-built-security-first-architecture)
+  - [Part 3 recap — what you learned](#part-3-recap--what-you-learned)
+  - [Interview questions — Part 3](#interview-questions--part-3)
   - [References for Part 3](#references-for-part-3)
 - **[Part 4 — Detect & respond, with AI (AIOps)](#part-4--detect--respond-with-ai-aiops)**
   - [Lab 18 — Detect the attack in the audit log](#lab-18--detect-the-attack-in-the-audit-log)
@@ -59,6 +65,8 @@ with the table of contents. **Every command is copy-paste ready.**
   - [Lab 21 — AI security triage](#lab-21--ai-security-triage)
   - [Lab 22 (optional, advanced) — runtime detection with Falco](#lab-22-optional-advanced--runtime-detection-with-falco)
   - [What you built: AIOps](#what-you-built-aiops)
+  - [Part 4 recap — what you learned](#part-4-recap--what-you-learned)
+  - [Interview questions — Part 4](#interview-questions--part-4)
   - [References for Part 4](#references-for-part-4)
 - **[Appendix — troubleshooting, scenarios & glossary](#appendix--troubleshooting-scenarios--glossary)**
   - [7. When it doesn't work (the playbook)](#7-when-it-doesnt-work-the-playbook)
@@ -1211,7 +1219,41 @@ Step by step the script:
 
 ---
 
-### 4.4 Clean up
+### 4.4 Attack A4 — break in through the app itself (RCE + SQLi)
+**OWASP Web Top 10 A03 (Injection).**
+
+A1–A3 attacked the CI/CD *system*. A4 attacks the **application** — over plain
+`curl`, with **no stolen credential at all**. It's the reminder that hardening
+the pipeline doesn't harden the code running at the end of it.
+
+Arm it first (`attack/a4-app-injection/arm.sh`) — this plants a vulnerable debug
+module into the app, rebuilds, and redeploys the insecure workload with
+`INSECURE_MODE=1`. Then:
+
+```bash
+attack/a4-app-injection/exploit.sh
+```
+
+**RCE (command injection).** The `/admin/diag?host=` endpoint runs `ping <host>`
+in a shell. The payload `host=;cat /var/run/secrets/kubernetes.io/serviceaccount/token`
+ends the ping and starts the attacker's command, so the app reads its **own
+mounted ServiceAccount token** and returns it over HTTP — the exact prize A2
+stole, now through the app's front door with nothing but curl.
+
+**SQLi.** The `/api/search?q=` endpoint concatenates `q` into the query. `' OR
+'1'='1` dumps every note; `' UNION SELECT 1,name,sql FROM sqlite_master--` reads
+the schema. Arbitrary SQL, straight from a query string.
+
+> **Fixed in Part 3:** the parameterised query already in `app.py` kills the
+> SQLi; removing the debug route kills the RCE; and — defence in depth — the
+> hardened pod runs non-root with **no token mounted**, so even a working RCE
+> reads nothing. Lab 14's `make scan-sast` (Semgrep + Bandit) flags both the
+> `shell=True` and the raw SQL as soon as the module sits in `app/` — the gate
+> catches it before it ever ships.
+
+---
+
+### 4.5 Clean up
 
 ```bash
 attack/reset.sh                   # remove rogue pod, marker files, loot/
@@ -1229,6 +1271,7 @@ in Part 4 you re-run these attacks against the hardened cluster to watch them
 | A1 injection → stolen kubeconfig | SEC-4, SEC-6 | untrusted input in a pipeline = remote code execution; long-lived creds = total loss |
 | A2 pod & namespace takeover | SEC-6 | a weak workload hands the cluster to anyone who reaches it |
 | A3 image swap | SEC-5 | mutable tags mean "deployed" ≠ "reviewed" |
+| A4 app RCE + SQLi | A03 (Web) | the app is attack surface too; input in a shell or SQL reads pod secrets / the DB |
 
 ---
 
@@ -1361,6 +1404,55 @@ signature**.
 
 ---
 
+## Lab 10b — A4: break in through the app itself (RCE + SQLi)
+
+**What you're doing:** attacking the *application*, not the pipeline — over plain
+`curl`, with **no stolen credential at all**. A1–A3 abused the CI/CD system; this
+is the other front door: **OWASP Top 10 A03 (Injection)** in the running app. A
+left-on debug endpoint runs your shell commands (RCE), and a legacy search
+endpoint concatenates your input into SQL (SQLi).
+
+First **arm** it — this plants the vulnerable routes into the app, rebuilds the
+image, and redeploys the insecure Part 1 workload (which sets `INSECURE_MODE=1`):
+
+```bash
+attack/a4-app-injection/arm.sh
+```
+
+Now attack the live app:
+
+```bash
+attack/a4-app-injection/exploit.sh            # defaults to http://localhost:8080
+```
+
+What each step does:
+
+- **A4.1 / A4.2 — RCE (command injection).** The `/admin/diag?host=` endpoint
+  runs `ping <host>` in a shell. A `;` ends the ping and starts *your* command,
+  so `host=;cat /var/run/secrets/.../token` makes the app read the **mounted
+  ServiceAccount token** and hand it back over HTTP — the same prize A2 stole,
+  but with nothing more than curl. You'll also see `id` (root), the secrets
+  mount, and the environment.
+- **A4.3 / A4.4 — SQLi.** The `/api/search?q=` endpoint formats `q` straight
+  into the query. `q=' OR '1'='1` dumps **every** note; a `UNION SELECT` reads
+  the database **schema** from `sqlite_master`. Proof you can run arbitrary SQL.
+
+> This is why "the pipeline is secure" is not enough — **the app is attack
+> surface too.** Part 3 closes it three ways: the parameterised query already in
+> `app.py` (SQLi), removing the debug route (RCE), and — defence in depth — the
+> hardened pod runs **non-root with no token to read**, so even a working RCE
+> finds nothing. And `make scan-sast` (Lab 14) flags both the `shell=True` and
+> the raw SQL the moment `insecure_demo.py` sits in `app/` — shift-left catching
+> it before it ships.
+
+Un-arm before moving on (so the scanners go green again in Part 3):
+
+```bash
+rm -f app/insecure_demo.py
+```
+
+---
+
 ## Clean up
 
 **What you're doing:** removing the attack artifacts (rogue pod, marker files,
@@ -1369,6 +1461,7 @@ loot) so you can replay or move on cleanly.
 ```bash
 attack/reset.sh
 attack/attacker-box.sh stop
+rm -f app/insecure_demo.py     # un-arm the A4 app vuln, if you armed it
 ```
 
 ---
@@ -1380,9 +1473,285 @@ attack/attacker-box.sh stop
 | A1 injection → stolen kubeconfig | SEC-4, SEC-6 | untrusted input in a pipeline = RCE; long-lived creds = total loss |
 | A2 pod & namespace takeover | SEC-6 | a weak workload hands the cluster to anyone who reaches it |
 | A3 image swap | SEC-5 | mutable tags mean "what's deployed" is not "what you reviewed" |
+| A4 app RCE + SQLi | A03 (Web Top 10) | the app is attack surface too; untrusted input in a shell or SQL = game over |
 
 Keep the vulnerable workflow for now. In Part 3 you'll fix each hole and, in
 Part 4, re-run these attacks to watch them fail or get caught.
+
+## Part 2 recap — what you learned
+
+Stop here before Part 3. You attacked your own pipeline four ways; this section
+connects those attacks to how real breaches happen.
+
+### What you did, lab by lab
+
+| Lab | What you did | The weakness you used |
+|---|---|---|
+| Attacker box | Started a listener on `127.0.0.1:9000` that saves whatever it receives | Stands in for an attacker's server on the internet |
+| 6 | Watched the injection happen locally, with a fake secret | An issue title pasted into a shell command |
+| 7 | Added the "ChatOps" workflow `90-chatops-vulnerable.yml` | Untrusted input + a secret in the same job |
+| 8 | **A1:** opened an issue whose title stole the admin kubeconfig | Script injection on a self-hosted runner |
+| 9 | **A2:** used the stolen kubeconfig against the pod and namespace | Root container, writable filesystem, over-privileged token |
+| 10 | **A3:** pushed a backdoored image over `:dev` | Mutable tag + an open registry |
+| 10b | **A4:** RCE and SQL injection through the app, using only `curl` | Debug endpoint with `shell=True`, SQL built from strings |
+
+### How the attacks chain together
+
+```mermaid
+flowchart LR
+  atk([Attacker]) -- "issue title = payload" --> wf[90-chatops workflow]
+  wf -- "runs on" --> runner[Self-hosted runner]
+  runner -- "injected curl sends<br/>KUBECONFIG_ADMIN" --> box[(Attacker box<br/>attack/loot/)]
+  box -- "A2: stolen kubeconfig" --> pod[kubenotes pod<br/>root, writable FS, SA token]
+  pod -- "SA token: * on *" --> ns[Read Secrets,<br/>launch rogue pod]
+  atk -- "A3: push backdoor<br/>over :dev" --> reg[(Registry)]
+  reg -- "restart pulls<br/>attacker image" --> pod
+  atk -- "A4: curl /admin/diag<br/>and /api/search" --> pod
+```
+
+One untrusted string (an issue title) turned into **full control of the
+cluster**. A2 and A4 show that once an attacker reaches a weak pod, everything
+that pod can do, they can do. A3 shows that whoever controls a mutable tag
+controls production, without touching git.
+
+### This lab vs real-world attacks
+
+These are not textbook attacks. Each one has happened to real organisations:
+
+| Lab attack | The real-world version | Real incident |
+|---|---|---|
+| **A1** script injection in a workflow | Untrusted text (issue/PR titles, branch names, commit messages) interpolated into `run:` | **Ultralytics, Dec 2024:** a crafted branch name injected into a GitHub Actions workflow led to cryptominer code in published PyPI releases |
+| **A1** stealing CI secrets | Exfiltrating tokens and keys from a CI environment | **Codecov, 2021:** a modified CI uploader script sent customers' CI environment variables (secrets) to an attacker for about two months |
+| **A1** moving tags on actions | A tag like `@v5` silently pointed at malicious code | **tj-actions/changed-files, Mar 2025 (CVE-2025-30066):** tags were repointed to code that dumped secrets into public build logs |
+| **A2** abusing a weak workload | Root containers, mounted tokens, broad RBAC | **Tesla, 2018:** an exposed Kubernetes console with cloud credentials was used to run cryptominers |
+| **A3** swapping an image | Tampering with what gets deployed, outside code review | The reason supply-chain frameworks (SLSA) and image signing exist |
+| **A4** RCE + SQL injection | OWASP Top 10 **A03 Injection**: input reaches a shell or a query | One of the most common web vulnerabilities, year after year |
+
+| In this lab | In the real world |
+|---|---|
+| Attacker box on `127.0.0.1:9000` | A server anywhere on the internet; the runner usually has outbound access to it |
+| You open the malicious issue | Anyone can open an issue or a PR on a **public** repo |
+| `attack/loot/` | Stolen keys are used within minutes, often by automated bots |
+| One kind cluster | Production clusters, cloud accounts and customer data |
+
+### Commands you used in Part 2
+
+| Command | What it does |
+|---|---|
+| `attack/attacker-box.sh start` / `stop` / `tail` | Start, stop and watch the fake attacker server |
+| `attack/a1-pipeline-injection/prove-injection-locally.sh` | Show the injection with a fake secret, no GitHub needed |
+| `attack/a1-pipeline-injection/exploit.sh` | Open the malicious issue (A1) |
+| `attack/a2-pod-compromise/exploit.sh <kubeconfig> dev` | Take over the pod and namespace (A2) |
+| `attack/a3-image-tampering/exploit.sh dev` | Replace the running image (A3) |
+| `attack/a4-app-injection/arm.sh` / `exploit.sh` | Plant the vulnerable routes, then attack them (A4) |
+| `attack/reset.sh` | Remove the rogue pod, markers and loot |
+
+### Check yourself
+
+You're ready for Part 3 if you can answer these without looking:
+
+1. In A1, what exactly turns an issue title into a command?
+2. Why does A1 hurt so much more on a *self-hosted* runner?
+3. Name the three weaknesses in the Part 1 pod that A2 relies on.
+4. In A3, why didn't anyone notice the image was replaced?
+5. How is A4 different from A1–A3, and why does it matter?
+6. Which single Part 1 secret, if it had not existed, would have made A1 almost harmless?
+
+<details>
+<summary><b>Show answers</b> (try first, then check)</summary>
+
+**1. What turns an issue title into a command?**
+The workflow puts `${{ github.event.issue.title }}` directly inside a `run:`
+script. GitHub pastes the text in **before** the shell runs, so the shell sees
+it as code. The payload's `";` closes the workflow's `echo` and starts the
+attacker's own command. This is **script injection** (OWASP CICD-SEC-4).
+
+**2. Why is it worse on a self-hosted runner?**
+The injected command runs on *your* machine, inside your network, next to your
+cluster and files, with the job's secrets in its environment. A self-hosted
+runner that isn't wiped after each job can also keep anything the attacker
+leaves behind.
+
+**3. The three weaknesses A2 relies on?**
+The container runs as **root**, its root **filesystem is writable**, and a
+**ServiceAccount token** with `*` on `*` in the namespace is mounted into the
+pod. Root + writable FS let the attacker drop tools; the token lets them read
+Secrets and start a rogue pod.
+
+**4. Why did nobody notice the A3 image swap?**
+The Deployment still says `kubenotes:dev`. Only the image *behind* the tag
+changed, so git, the YAML and the pipeline all look identical. Nothing checks
+*which* image (digest) runs or *who built it* (signature).
+
+**5. How is A4 different?**
+A1–A3 attack the CI/CD system. A4 attacks the **running application** over
+plain HTTP, with no credentials at all, through injection into a shell and a
+SQL query (OWASP A03). Securing the pipeline isn't enough: the app is attack
+surface too.
+
+**6. Which secret made A1 so damaging?**
+`KUBECONFIG_ADMIN`: a long-lived, cluster-admin credential stored as a repo
+secret. Without it, the injection still runs code, but there is no master key
+to steal. Part 3 removes it with OIDC (Lab 12).
+
+</details>
+
+### Interview questions — Part 2
+
+Security interviews love these, because you can only answer them well if you've
+seen the attack happen. Answer out loud, then open the model answer.
+
+#### Fundamentals
+
+**1. What is script injection in GitHub Actions, and how do you prevent it?**
+
+<details><summary>Model answer</summary>
+
+It happens when untrusted event data (issue/PR titles, bodies, branch names,
+commit messages) is put into a `run:` script with `${{ … }}`. GitHub expands
+the expression before the shell runs, so the text becomes code. **Prevention:**
+pass the value through an environment variable (`env: TITLE: ${{ … }}`, then
+use `"$TITLE"` in the script), so the shell treats it as data; or use an action
+that takes it as an input. Lint for it with actionlint and zizmor (Part 3).
+</details>
+
+**2. What is the OWASP Top 10 CI/CD Security Risks list? Name a few.**
+
+<details><summary>Model answer</summary>
+
+A list of the most common ways CI/CD systems get attacked. Examples:
+**CICD-SEC-4 Poisoned Pipeline Execution** (running attacker-controlled code
+in the pipeline, as in A1), **CICD-SEC-5 Insufficient PBAC** (pipeline jobs
+with too much access), **CICD-SEC-6 Insufficient credential hygiene**
+(long-lived, over-privileged secrets, like `KUBECONFIG_ADMIN`), and
+**CICD-SEC-3 Dependency chain abuse**.
+</details>
+
+**3. What is a Kubernetes ServiceAccount token, and why is mounting it by default risky?**
+
+<details><summary>Model answer</summary>
+
+It's the identity a pod uses to call the Kubernetes API. By default it's
+mounted at `/var/run/secrets/kubernetes.io/serviceaccount/token`. If the app
+doesn't need the API, the token is pure risk: anyone who gets code execution
+in the pod (A2, A4) inherits its permissions. Set
+`automountServiceAccountToken: false` and give each app its own ServiceAccount
+with minimal RBAC.
+</details>
+
+**4. What are SQL injection and command injection? How do you fix them in code?**
+
+<details><summary>Model answer</summary>
+
+Both happen when user input is joined into something that gets *interpreted*:
+a SQL query or a shell command. **Fix SQL injection** with parameterised
+queries (`cursor.execute("... WHERE title LIKE ?", (q,))`), never string
+formatting. **Fix command injection** by not using a shell at all: call the
+program with an argument list (`subprocess.run(["ping", "-c1", host])`, no
+`shell=True`), validate input against an allow-list, or remove the feature.
+SAST tools (Semgrep, Bandit) flag both patterns.
+</details>
+
+#### Applied
+
+**5. A self-hosted runner is attached to a public repository. What's the risk?**
+
+<details><summary>Model answer</summary>
+
+Anyone can fork a public repo and open a pull request. If workflows run on
+pull requests from forks, a stranger's code runs on your runner, inside your
+network. GitHub recommends never using self-hosted runners with public repos.
+If you must, require approval for outside contributors, use ephemeral runners
+(destroyed after one job) in an isolated network, and never expose secrets to
+fork-triggered workflows.
+</details>
+
+**6. What's the difference between `pull_request` and `pull_request_target`, and why is the second one dangerous?**
+
+<details><summary>Model answer</summary>
+
+`pull_request` runs with the PR's code but **no secrets** and a read-only token
+for forks. `pull_request_target` runs in the context of the **base** repo, with
+**secrets and a write token**. If such a workflow checks out and runs the PR's
+code (or interpolates its titles/branch names), an attacker's code runs with
+your secrets. Several real incidents, including Ultralytics in 2024, started
+this way.
+</details>
+
+**7. Your CI secrets may have leaked. What do you do, in order?**
+
+<details><summary>Model answer</summary>
+
+1) **Revoke and rotate** every exposed credential first (assume it's already
+used). 2) **Contain:** disable the affected workflow or runner, block the
+attacker's access paths. 3) **Investigate** with logs: CI run logs, the
+Kubernetes audit log, cloud audit trails (e.g. CloudTrail) for what the
+credential was used for. 4) **Remove persistence** the attacker may have left
+(rogue pods, new users/keys, RBAC changes). 5) **Fix the root cause** (here:
+the injection and the long-lived secret). 6) Write a blameless post-mortem.
+</details>
+
+**8. Why is deploying by tag a supply-chain risk?**
+
+<details><summary>Model answer</summary>
+
+A tag is just a pointer that anyone with registry push access can move (A3).
+The cluster pulls whatever the tag points at *now*, which may not be what was
+built, tested and reviewed. Deploy by **digest**, and verify a **signature**
+proving the image came from your pipeline, so a swapped image is refused.
+</details>
+
+#### Design and senior-level
+
+**9. How would you threat-model a CI/CD pipeline?**
+
+<details><summary>Model answer</summary>
+
+Map every component and trust boundary: source repo, triggers, runners,
+secrets, third-party actions, artifact registry, deploy credentials, and the
+cluster. For each, ask what an attacker controls (inputs like issue titles,
+PRs from forks, dependencies, tags) and what they can reach from there (STRIDE
+works well). Look for chains like A1→A2: untrusted input → code execution on
+the runner → stolen credential → cluster. Then prioritise the controls that
+break the most chains: least privilege, no long-lived secrets, isolated
+ephemeral runners, signed artifacts, admission policy.
+</details>
+
+**10. Explain "blast radius" using what you saw in Part 2.**
+
+<details><summary>Model answer</summary>
+
+Blast radius is how much damage one compromised piece can do. In Part 2, one
+issue title reached a **cluster-admin** credential, so the blast radius was the
+whole cluster. Every control in Part 3 shrinks it: OIDC tokens that last
+minutes and only work in one namespace, a pod with no token and no root, admission
+policies that refuse rogue pods. Good security assumes something *will* be
+compromised and limits how far it spreads.
+</details>
+
+**11. What is defence in depth? Use A4 as an example.**
+
+<details><summary>Model answer</summary>
+
+Several independent layers, so one failure isn't fatal. For A4: SAST catches
+the injection before it ships; the code uses parameterised queries and no
+shell; and even if an RCE still slips through, the hardened pod runs as
+non-root with a read-only filesystem and **no token to steal**, so the attacker
+gains very little. Detection (Part 4) then catches the attempt.
+</details>
+
+**12. How do supply-chain attacks on CI differ from attacks on the application?**
+
+<details><summary>Model answer</summary>
+
+Application attacks (A4) target the running service and its data. Supply-chain
+attacks (A1, A3, tj-actions, Codecov) target **how software is built and
+delivered**, so the attacker's code ships *inside* your trusted product, signed
+and deployed by your own pipeline, and often reaches many downstream users at
+once. Defences include pinned and reviewed dependencies, least-privilege and
+isolated builds, provenance and signatures (SLSA, cosign), and verifying at
+deploy time.
+</details>
 
 ### References for Part 2
 
@@ -1524,6 +1893,13 @@ What you're seeing: `make scan` runs four kinds of check in order — **secrets*
 **manifests/Dockerfile** (Hadolint/Trivy/Conftest). On the hardened code they
 all pass. `scan-workflows` checks the workflow files themselves and flags the
 **insecure** Part 1 pipeline (unpinned actions, over-broad token).
+
+> **See SAST earn its keep.** If you armed the Part 2 app attack (Lab 10b) and
+> left `app/insecure_demo.py` in place, `make scan-sast` **fails** — Semgrep and
+> Bandit flag the `shell=True` command injection and the raw-SQL query. That is
+> shift-left working: the A4 RCE/SQLi is caught on your laptop, before it ships.
+> The fix is to delete the debug route (`rm -f app/insecure_demo.py`); the
+> parameterised query in `app.py` already handles safe search.
 
 Now replace the insecure pipeline. The secure `20-ci.yml` runs all these gates
 on every push and PR, and `21-cd.yml` deploys over OIDC by digest:
@@ -1677,8 +2053,321 @@ app *behaves* right.
 | A2 any insecure pod | Pod Security `restricted` | 15 |
 | A2 bad deploy by hand | Gatekeeper admission + conftest shift-left | 16 |
 | A3 image swap | deploy by digest, cosign sign + verify | 16, 17 |
+| A4 app RCE + SQLi | SAST catches it (14), no debug route, no token in pod (11) | 11, 14 |
 | gap vs. standards | Kubescape (NSA/MITRE) + kube-bench (CIS Benchmark) | 16b |
 | vulnerable running app | OWASP ZAP dynamic scan (DAST) | 17b |
+
+## Part 3 recap — what you learned
+
+Stop here before Part 4. You turned a plain pipeline into a DevSecOps pipeline:
+security checks at every stage, from the first commit to the running pod.
+
+### What you did, lab by lab
+
+| Lab | Control you added | Attack it stops |
+|---|---|---|
+| 11 | Hardened workload: non-root, read-only FS, no SA token, limits, NetworkPolicy, deploy by digest | A2, and limits A4 |
+| 12 | **OIDC federation**: short-lived, per-environment tokens instead of `KUBECONFIG_ADMIN` | A1's prize (nothing left to steal) |
+| 13 | Removed the injectable workflow; untrusted input goes through `env:` | A1 |
+| 14 | Scans (secrets, SAST, SCA, IaC/policy, workflow lint) + the secure `20-ci` / `21-cd` pipelines | A1, A4, and much more |
+| 15 | Pod Security `restricted` on `dev` and `prod` | A2 for *any* pod |
+| 16 | OPA **Gatekeeper** admission policies (+ the same rules in CI with conftest) | A2 rogue pods, A3 tag hotfixes |
+| 16b | Benchmarks: **Kubescape** (NSA-CISA, MITRE) and **kube-bench** (CIS) | Gaps you didn't know you had |
+| 17 | **cosign** keyless signing in CI, verification in CD | A3 |
+| 17b | **OWASP ZAP** DAST against the running app | Runtime web flaws |
+
+### The secure pipeline you built
+
+```mermaid
+flowchart LR
+  push[Push or PR] --> scans
+
+  subgraph ci["20-ci.yml (secure CI)"]
+    scans["make scan<br/>Gitleaks · Semgrep/Bandit ·<br/>Trivy SCA · Hadolint/Trivy/Conftest"]
+    wf["make scan-workflows<br/>actionlint · zizmor"]
+    kscape["make scan-config<br/>Kubescape"]
+    build["Build + push image,<br/>Trivy image scan, SBOM"]
+    sign["cosign sign<br/>(keyless, by digest)"]
+    scans --> wf --> kscape --> build --> sign
+  end
+
+  subgraph cd["21-cd.yml (secure CD)"]
+    verify["cosign verify"]
+    oidc["OIDC token<br/>(minutes, one namespace)"]
+    deploy["Deploy by digest"]
+    verify --> oidc --> deploy
+  end
+
+  sign -- "CI succeeded on main" --> verify
+
+  subgraph cluster["kind cluster"]
+    adm["Admission:<br/>Pod Security restricted<br/>+ Gatekeeper"]
+    pod["Hardened pod<br/>non-root · read-only · no token"]
+    adm --> pod
+  end
+
+  deploy --> adm
+  pod -. "make dast (ZAP)" .-> zap[DAST report]
+```
+
+**Shift left, then enforce:** most problems are caught on your laptop or in the
+PR (`make scan`, conftest, Kubescape). Whatever slips through is refused at the
+cluster door (Pod Security, Gatekeeper, signature verification). And the
+running app is still tested from the outside (ZAP).
+
+### Every attack, and what stops it now
+
+| Attack (Part 2) | Stopped by | Lab |
+|---|---|---|
+| A1 injection | `env:` instead of `${{ }}` in shell, pinned actions, read-only token, `scan-workflows` | 13, 14 |
+| A1 stolen kubeconfig | OIDC: nothing long-lived to steal; tokens last minutes and only work in one namespace | 12 |
+| A2 pod takeover | Non-root, read-only FS, no SA token, tight RBAC | 11 |
+| A2 any insecure pod | Pod Security `restricted` | 15 |
+| A2 rogue pod / bad manifest | Gatekeeper + conftest | 16 |
+| A3 image swap | Deploy by digest, cosign verify, Gatekeeper `prod-digest-only` | 16, 17 |
+| A4 RCE + SQLi | SAST in CI, parameterised SQL, no debug route, no token in the pod | 11, 14 |
+
+### This lab vs a real company
+
+| In this lab | In a real company | Examples |
+|---|---|---|
+| OIDC trust configured on the kind API server | Cloud IAM trusts GitHub's OIDC provider | AWS IAM role + `aws-actions/configure-aws-credentials`, Azure workload identity federation, GCP Workload Identity Federation |
+| Gitleaks, Semgrep/Bandit, Trivy as containers | The same tools, or a platform | GitHub Advanced Security (CodeQL, secret scanning, Dependabot), Snyk, SonarQube, Wiz, Prisma Cloud |
+| Gatekeeper policies | Gatekeeper or **Kyverno**, managed centrally | Policy libraries per cluster, exceptions tracked |
+| Pod Security `restricted` labels | The same built-in standard, set on every namespace | Plus cloud guardrails (AWS SCPs, Azure Policy) |
+| cosign keyless signing + `ci/verify.sh` | Signature verification **in the cluster** at admission | Sigstore policy-controller, Kyverno `verifyImages`, AWS Signer, Notation |
+| `environment: prod` in `21-cd.yml` | Required reviewers + protected branches before prod | GitHub Environments, change management |
+| kube-bench on kind | CIS checks on managed clusters | EKS/AKS/GKE security posture tools, Kubescape operator |
+| ZAP baseline on demand | DAST on every release or nightly | OWASP ZAP in CI, Burp Suite Enterprise, StackHawk |
+
+### Commands you used in Part 3
+
+| Command | What it does |
+|---|---|
+| `make deploy ENV=dev` | Deploy the hardened manifests by digest |
+| `make oidc` / `make oidc-vars` | Trust GitHub OIDC for this repo / publish cluster details as repo variables |
+| `gh secret delete KUBECONFIG_ADMIN` | Remove the stealable credential |
+| `make scan` | Secrets + SAST + SCA + IaC/policy |
+| `make scan-sast` / `scan-deps` / `scan-iac` / `scan-secrets` | Run one scan family on its own |
+| `make policy-test` | Unit-test the Rego policies |
+| `make scan-workflows` | actionlint + zizmor on `.github/workflows` |
+| `make scan-image` / `make sbom` | Trivy image scan / CycloneDX SBOM |
+| `platform/psa-restricted.sh` | Enforce Pod Security `restricted` on `dev` and `prod` |
+| `make gatekeeper` | Install Gatekeeper and the policies |
+| `make scan-config` / `make cis` | Kubescape on manifests / kube-bench on the cluster |
+| `make dast ENV=dev` | OWASP ZAP baseline against the running app |
+
+### Check yourself
+
+You're ready for Part 4 if you can answer these without looking:
+
+1. Why is OIDC safer than storing a kubeconfig, even a least-privilege one?
+2. What's the difference between Pod Security and Gatekeeper? Why use both?
+3. SAST, SCA, IaC scanning and DAST: what does each one look at?
+4. What does cosign keyless signing prove, and where is it checked?
+5. Why run the same rules in CI (conftest) *and* at admission (Gatekeeper)?
+6. kube-bench still shows FAILs on kind. Is the lab broken?
+
+<details>
+<summary><b>Show answers</b> (try first, then check)</summary>
+
+**1. Why is OIDC safer than a stored kubeconfig?**
+There's **nothing stored to steal**. Each run gets a GitHub-signed token that
+lasts minutes, and the cluster only accepts it from *your* repo, on `main`, for
+the right **environment**, mapping it to a Role in **one** namespace. A stolen
+token expires almost immediately and can't touch `prod` from `dev`. A stored
+kubeconfig works anywhere, for anyone, until someone remembers to rotate it.
+
+**2. Pod Security vs Gatekeeper?**
+**Pod Security** is built into Kubernetes and checks one thing: how securely a
+*pod* is configured (non-root, no privilege escalation, capabilities,
+seccomp). **Gatekeeper** checks *any* resource against *your own* rules (only
+our registry, no `:latest`, limits required, digests only in prod). Pod
+Security is the quick, standard baseline; Gatekeeper covers everything else.
+
+**3. What does each scan type look at?**
+**SAST** reads your source code for insecure patterns (Semgrep, Bandit).
+**SCA** checks your dependencies for known CVEs (Trivy). **IaC/config
+scanning** checks the Dockerfile and Kubernetes manifests (Hadolint, Trivy,
+Conftest, Kubescape). **DAST** attacks the *running* app over HTTP (ZAP).
+Static scans see the code; DAST sees how it behaves when deployed.
+
+**4. What does cosign keyless signing prove?**
+That the image (by **digest**) was built and signed by **your repo's
+workflow**: the signing certificate is tied to the workflow's GitHub identity,
+and the signature is recorded in a public transparency log. The CD workflow
+checks it with `ci/verify.sh` before deploying, so A3's backdoored image is
+refused.
+
+**5. Why the same rules in CI and at admission?**
+**CI (shift left)** gives fast, friendly feedback: the PR fails before anything
+ships. **Admission** is the enforcement point that can't be skipped: it also
+catches changes made *outside* the pipeline, like a hand-typed `kubectl set
+image` (A3). One is for developers, the other is the guarantee.
+
+**6. Is the lab broken if kube-bench shows FAILs?**
+No. kind is a developer cluster, not a hardened distribution, so some CIS
+checks fail. That's the lesson: a benchmark measures the distance between what
+you run and the standard. In production you fix or formally accept each
+finding.
+
+</details>
+
+### Interview questions — Part 3
+
+These are core DevSecOps interview topics. Answer out loud, then open the model
+answer.
+
+#### Fundamentals
+
+**1. What does "shift left" mean in DevSecOps? Give examples from this course.**
+
+<details><summary>Model answer</summary>
+
+Running security checks as **early** as possible, where fixing is cheap: on the
+laptop and in the PR, instead of in production. Examples: `make scan` before
+pushing, conftest running the same rules as Gatekeeper in CI, actionlint and
+zizmor on workflow files, Kubescape on manifests before they reach a cluster.
+Shift left doesn't remove the need for enforcement at deploy time and
+monitoring at runtime; it's the first layer, not the only one.
+</details>
+
+**2. Explain SAST, SCA, DAST and IaC scanning, with a tool for each.**
+
+<details><summary>Model answer</summary>
+
+**SAST** (static code analysis): finds insecure code patterns, e.g. Semgrep,
+Bandit, CodeQL. **SCA** (software composition analysis): finds known CVEs and
+licence issues in dependencies, e.g. Trivy, Dependabot, Snyk. **DAST**:
+tests the running app from outside, e.g. OWASP ZAP, Burp. **IaC scanning**:
+checks infrastructure code and manifests, e.g. Hadolint (Dockerfiles), Trivy
+config, Checkov, Kubescape, Conftest. Each sees things the others can't.
+</details>
+
+**3. What is an SBOM, and why do companies need one?**
+
+<details><summary>Model answer</summary>
+
+A **Software Bill of Materials** lists every component and version inside an
+artifact (here, a CycloneDX SBOM of the image from `make sbom`). When a new
+critical CVE appears (Log4Shell is the classic example), you can search your
+SBOMs to know in minutes which images are affected, instead of guessing.
+Regulators and customers increasingly require them.
+</details>
+
+**4. What's in a hardened Kubernetes pod spec?**
+
+<details><summary>Model answer</summary>
+
+`runAsNonRoot: true` with a fixed UID, `readOnlyRootFilesystem: true`,
+`allowPrivilegeEscalation: false`, `capabilities: drop: ["ALL"]`, a
+`seccompProfile` (`RuntimeDefault`), CPU/memory requests and limits, readiness
+and liveness probes, `automountServiceAccountToken: false` (unless the app
+needs the API), an image pinned by digest, and a NetworkPolicy limiting traffic.
+</details>
+
+#### Applied
+
+**5. How does GitHub Actions OIDC federation work, step by step?**
+
+<details><summary>Model answer</summary>
+
+1) The job asks GitHub for an **OIDC token** (needs `permissions: id-token:
+write`). 2) GitHub returns a short-lived signed JWT with claims such as `repo`,
+`ref`, `environment` and an `aud` (audience). 3) The job presents it to the
+target (cloud IAM, or here the Kubernetes API server). 4) The target verifies
+the signature against GitHub's public keys and checks the claims match its
+trust policy (this repo, `main`, `environment: dev`). 5) It grants a
+short-lived, least-privilege identity. No secret is stored anywhere.
+</details>
+
+**6. A scanner fails the build with a HIGH CVE in a base image. What do you do?**
+
+<details><summary>Model answer</summary>
+
+Check whether a **fix exists** (our gate uses `--ignore-unfixed`, so it does):
+update the base image or package and rebuild. If it can't be fixed right now,
+assess real exploitability (is the vulnerable code reachable? is it exposed?),
+then either fix urgently or record a **time-limited, documented exception**
+with an owner. Never just disable the gate. Pin and regularly refresh base
+images (Dependabot/Renovate) so this happens less.
+</details>
+
+**7. How do you stop the pipeline itself from becoming the attack path?**
+
+<details><summary>Model answer</summary>
+
+Least-privilege `GITHUB_TOKEN` (`contents: read` by default), actions pinned to
+**commit SHAs**, no untrusted input in `run:` (use `env:`), no long-lived
+secrets (OIDC), `persist-credentials: false` on checkout, ephemeral and
+isolated runners, protected branches and environments with reviewers, and
+linting the workflows themselves (actionlint, zizmor), all of which Lab 14 does.
+</details>
+
+**8. Gatekeeper vs Kyverno: how would you choose?**
+
+<details><summary>Model answer</summary>
+
+Both are Kubernetes admission controllers. **Gatekeeper** uses OPA and the
+**Rego** language: very powerful, and Rego is reusable outside Kubernetes (e.g.
+conftest in CI, as in this course). **Kyverno** writes policies as Kubernetes
+YAML, which most teams find easier, and can also mutate and generate resources
+and verify image signatures natively. Choose based on team skills, existing
+OPA use and whether you need mutation or signature verification built in.
+</details>
+
+#### Design and senior-level
+
+**9. Design the security gates for a pipeline. Where does each check go, and which ones block?**
+
+<details><summary>Model answer</summary>
+
+**Pre-commit / IDE:** secret scanning, linters (fast, advisory). **PR (CI):**
+SAST, SCA, IaC/policy, workflow lint: **block** on high-confidence findings
+with available fixes. **Build:** image scan, SBOM, **sign** by digest.
+**Deploy:** verify signature, deploy by digest, required approval for prod.
+**Admission:** Pod Security + policy engine (**always enforced**).
+**Runtime:** DAST, audit logs, runtime detection (Falco), alerting. Block on
+what you can act on; track the rest, or people learn to ignore the pipeline.
+</details>
+
+**10. Explain SLSA and how this course's pipeline relates to it.**
+
+<details><summary>Model answer</summary>
+
+**SLSA** (Supply-chain Levels for Software Artifacts) is a framework of
+increasing guarantees about *how* an artifact was built: scripted builds,
+build **provenance** (signed metadata about the source, builder and steps),
+hardened and isolated build platforms. This course covers key pieces: builds
+run only from the pipeline, images are signed with an identity tied to the
+repo's workflow (cosign keyless), deployed by digest, and verified before
+deploy. Reaching higher SLSA levels would add signed provenance attestations
+and isolated, ephemeral build runners.
+</details>
+
+**11. How do you handle false positives and exceptions without weakening security?**
+
+<details><summary>Model answer</summary>
+
+Triage each finding: is it real, is it reachable, is it exploitable? Suppress
+a false positive **narrowly** (one rule, one line or path), with a comment
+explaining why, as `21-cd.yml` does for zizmor's `workflow_run` warning. Real
+risks you can't fix yet get a **time-limited exception** with an owner and a
+ticket. Review exceptions regularly, and tune rules that are noisy. A gate that
+cries wolf gets disabled, which is worse than no gate.
+</details>
+
+**12. How would you secure a multi-tenant cluster where several teams deploy?**
+
+<details><summary>Model answer</summary>
+
+A namespace per team with RBAC scoped to it, Pod Security `restricted`
+everywhere, NetworkPolicies (default deny), ResourceQuotas and LimitRanges,
+admission policies (allowed registries, signed images only, no privileged
+pods), separate deploy identities per team and environment (OIDC with claims),
+audit logging, and centrally managed policy with tracked exceptions. For strong
+isolation between untrusted tenants, use separate clusters.
+</details>
 
 ### References for Part 3
 
@@ -1842,6 +2531,286 @@ Re-run all three Part 2 attacks against the finished platform:
 - A3 image swap → digest + signature verification + Gatekeeper refuse it.
 
 That gap — between Part 1 and now — is the whole course.
+
+## Part 4 recap — what you learned
+
+You've finished the course. Prevention (Part 3) makes attacks hard; detection
+and response (Part 4) make sure that when something gets through, you **know**
+fast and **act** well.
+
+### What you did, lab by lab
+
+| Lab | What you did | Why it matters |
+|---|---|---|
+| 18 | Turned the Kubernetes audit log into ranked findings (`make detect`) | You can't respond to what you can't see |
+| 19 | Generated an AI incident report from those findings (`make incident`) | Summary, timeline, blast radius and containment in minutes, not hours |
+| 20 | AI diagnosis of failed builds (`make ai-doctor`, `30-ai-build-doctor.yml`) | Less time reading logs; "a scanner doing its job" is called out, not bypassed |
+| 21 | AI triage of scanner output (`make triage`) | Fix what's actually exploitable first |
+| 22 | (Optional) Falco runtime detection | Sees syscalls inside containers, which the API audit log can't |
+
+### How detection and response fit together
+
+```mermaid
+flowchart LR
+  subgraph signals[Signals]
+    audit[Kubernetes API<br/>audit log]
+    gk[Gatekeeper<br/>audit]
+    sarif[Scanner results<br/>SARIF]
+    falco[Falco syscalls<br/>optional]
+  end
+
+  audit --> detect["detect/detect.py<br/>rules → findings.json"]
+  detect --> ir["AI incident report<br/>make incident"]
+  sarif --> triage["AI triage<br/>make triage"]
+  log[Failed CI log] --> doctor["AI build doctor<br/>make ai-doctor"]
+  gk -.-> ir
+  falco -.-> ir
+
+  ir --> alert["GitHub issue / Slack<br/>ALERT=--alert"]
+  alert --> human([On-call engineer])
+  triage --> human
+  doctor --> human
+  human --> fix[Contain, fix,<br/>add a control]
+```
+
+The detector rules map straight to the Part 2 attacks:
+
+| Finding | Severity | What it means | Part 2 link |
+|---|---|---|---|
+| `RUNTIME-EXEC` | critical | Someone opened a shell in a pod | A2 |
+| `SECRET-ACCESS` | high | A Secret was read | A2 |
+| `POD-CREATE` | medium | A pod was created (rogue pod?) | A2 |
+| `RBAC-CHANGE` | high | Roles or bindings changed (persistence?) | A2 |
+| `OIDC-CROSS-ENV` | critical | A pipeline identity acted in the wrong environment | A1 after Part 3 |
+| `RBAC-DENIED` | info | The attacker was **refused**: your Part 3 controls working | All |
+
+### This lab vs a real company
+
+| In this lab | In a real company | Examples |
+|---|---|---|
+| kind audit log file + `make audit` | Control-plane audit logs shipped to central storage | EKS logs to CloudWatch, AKS to Azure Monitor, GKE to Cloud Logging |
+| `detect/detect.py` rules | Detection rules in a **SIEM** | Splunk, Microsoft Sentinel, Elastic Security, Google SecOps |
+| Falco (optional) | Runtime threat detection | Falco, Sysdig Secure, Amazon GuardDuty EKS Runtime Monitoring, Microsoft Defender for Containers |
+| `ALERT=--alert` → GitHub issue / Slack | Paging and incident management | PagerDuty, Opsgenie, incident channels |
+| AI incident report / triage | AI assistants inside security tools, plus **SOAR** playbooks that automate containment | AI features in SIEM/SOAR platforms, custom LLM tooling |
+| You run `make detect` by hand | Detection runs continuously, 24/7, with an on-call rotation | A SOC or a platform/security on-call team |
+
+### Commands you used in Part 4
+
+| Command | What it does |
+|---|---|
+| `make audit` | Show the end of the raw Kubernetes audit log |
+| `make detect` | Turn the audit log into ranked findings (`detect/findings.json`) |
+| `make incident` / `make incident ALERT=--alert` | AI incident report / also open a GitHub issue (and Slack) |
+| `make ai-doctor LOG=reports/build.log` | AI diagnosis of a failed build log |
+| `make triage` | AI-prioritised fix list from the scan reports |
+
+### Check yourself
+
+You've mastered the course if you can answer these without looking:
+
+1. What does the Kubernetes audit log record, and what can't it see?
+2. Why do `RBAC-DENIED` findings show up as `INFO`, and why keep them at all?
+3. What should the AI incident report contain, and who makes the final decisions?
+4. The AI build doctor says a build failed because a scanner found a real issue. What's the right fix?
+5. Why is "prevention" (Part 3) not enough on its own?
+6. What could go wrong when you send logs to an LLM?
+
+<details>
+<summary><b>Show answers</b> (try first, then check)</summary>
+
+**1. What does the audit log record, and what can't it see?**
+Every request to the Kubernetes **API**: who did what, to which resource, and
+whether it was allowed (`kubectl exec`, reading Secrets, creating pods, RBAC
+changes). It can't see what happens **inside** a container once a process is
+running (files read, network connections, a miner starting). That's what
+runtime tools like Falco add.
+
+**2. Why are `RBAC-DENIED` findings `INFO`?**
+They're attempts your controls **blocked**, so there's no damage to respond to
+urgently. They still matter: they prove the controls work, and a burst of
+denials is often the first sign that someone is probing the system.
+
+**3. What's in the AI incident report, and who decides?**
+A summary, a timeline, the blast radius, containment commands, and the one
+control that would have prevented the incident. A **human** decides: the AI
+speeds up understanding, but the on-call engineer verifies the facts and
+chooses what to run, especially for destructive containment steps.
+
+**4. The scanner found a real issue. What's the fix?**
+Fix the **code** (or the dependency, image or manifest), not the gate. The
+build doctor is designed to say exactly that. Disabling or bypassing a scanner
+to get a green build reopens the hole Part 3 closed.
+
+**5. Why isn't prevention enough?**
+No set of controls is perfect: a new vulnerability, a misconfiguration, a
+stolen laptop. Assume breach: you need to **detect** quickly and **respond**
+well to limit the damage. The measure that matters is how fast you notice and
+contain, not just whether you were attacked.
+
+**6. What could go wrong when sending logs to an LLM?**
+**Data exposure:** logs can contain secrets, tokens or personal data, so redact
+first and use an approved provider. **Prompt injection:** attacker-controlled
+text inside logs (a pod name, an issue title) can try to steer the model, so
+treat its output as advice, never auto-execute it. **Hallucination:** the
+model can be confidently wrong, so verify against the raw evidence.
+
+</details>
+
+### Interview questions — Part 4
+
+Detection, incident response and AI in operations are growing interview
+topics. Answer out loud, then open the model answer.
+
+#### Fundamentals
+
+**1. What is Kubernetes audit logging, and how do you configure it?**
+
+<details><summary>Model answer</summary>
+
+The API server records requests according to an **audit policy** that sets,
+per resource and verb, a level: `None`, `Metadata`, `Request` or
+`RequestResponse`. Logs go to a file or a webhook. Typical policy: `Metadata`
+for most things, `Request`/`RequestResponse` for sensitive actions (Secrets
+access at `Metadata` only, so secret values aren't logged), and `None` for
+noisy read-only health checks. Managed clusters expose this as a setting (e.g.
+EKS control-plane logging).
+</details>
+
+**2. Detection vs prevention: why do you need both?**
+
+<details><summary>Model answer</summary>
+
+Prevention reduces how often attacks succeed; detection limits how long a
+successful one goes unnoticed. Security incidents often go undetected for
+days or weeks, and that time is when most damage happens. Good teams measure
+**MTTD** (mean time to detect) and **MTTR** (mean time to respond/recover) and
+work to shrink both.
+</details>
+
+**3. What's the difference between a SIEM and SOAR?**
+
+<details><summary>Model answer</summary>
+
+A **SIEM** collects logs from everywhere, correlates them and raises alerts
+from detection rules (Splunk, Sentinel, Elastic). **SOAR** automates the
+response: playbooks that enrich an alert, open tickets, isolate a host or
+revoke a credential, often with a human approval step. SIEM answers "what's
+happening?"; SOAR answers "what do we do, quickly and consistently?".
+</details>
+
+**4. What does Falco detect that the audit log can't?**
+
+<details><summary>Model answer</summary>
+
+Falco watches **system calls** from containers (via eBPF or a kernel module):
+a shell spawned in a container, reads of sensitive files like `/etc/shadow`,
+unexpected outbound connections (e.g. a cryptominer calling its pool), writes
+to binary directories. These happen inside the container without any
+Kubernetes API call, so the audit log never sees them.
+</details>
+
+#### Applied
+
+**5. Walk me through responding to "a shell was opened in a production pod".**
+
+<details><summary>Model answer</summary>
+
+1) **Triage:** who did it (user or service account), from where, and is it
+expected (a known debugging session)? Check the audit log. 2) **Contain:** if
+it's not legitimate, isolate the pod (NetworkPolicy), revoke the identity's
+access, rotate any credentials the pod could reach. 3) **Preserve evidence**
+before deleting things: logs, the pod spec, a copy of the container filesystem
+if possible. 4) **Eradicate:** redeploy from a known-good, signed image;
+remove anything the attacker created (pods, RBAC, keys). 5) **Recover** and
+monitor closely. 6) **Post-mortem:** root cause, and which control would have
+stopped it.
+</details>
+
+**6. How do you reduce alert fatigue?**
+
+<details><summary>Model answer</summary>
+
+Tune rules using real data, suppress known-good activity narrowly, rank by
+severity *and* context (prod vs dev, privileged vs not), group related alerts
+into one incident, route each alert to an owner, and make every alert
+actionable (if nobody would act on it, it shouldn't page anyone). Track the
+false-positive rate per rule and fix or delete the noisy ones.
+</details>
+
+**7. How would you use an LLM safely in operations?**
+
+<details><summary>Model answer</summary>
+
+Use it to **summarise and explain** (incident reports, build failures, scanner
+triage), keeping a human in the loop for decisions and any destructive action.
+Redact secrets and personal data before sending, use an approved provider with
+proper data agreements, treat log content as untrusted (prompt injection), log
+what was sent and returned, and always link the AI's claims back to the raw
+evidence so engineers can verify them.
+</details>
+
+**8. What metrics would you track for a security and detection program?**
+
+<details><summary>Model answer</summary>
+
+**MTTD** and **MTTR**; number of incidents by severity; false-positive rate per
+detection rule; percentage of critical/high vulnerabilities fixed within the
+agreed time (SLA); deployment coverage of controls (how many namespaces have
+Pod Security `restricted`, how many images are signed); and how many findings
+are caught in CI versus in production (a measure of how well shift left works).
+</details>
+
+#### Design and senior-level
+
+**9. Design logging and detection for EKS (or AKS/GKE).**
+
+<details><summary>Model answer</summary>
+
+Enable control-plane **audit logs** and ship them, plus node, application and
+cloud audit logs (CloudTrail / Activity Log), to a central SIEM. Add runtime
+detection (Falco or the cloud's runtime monitoring). Write detections for the
+high-value moves: exec into pods, Secret reads, RBAC changes, privileged pods,
+new cluster-admin bindings, access from unusual identities or networks. Route
+alerts by severity to on-call with runbooks, automate safe containment steps
+(SOAR), and test the whole thing regularly by replaying attacks, just as you
+did with Part 2.
+</details>
+
+**10. What is "assume breach", and how does it change architecture decisions?**
+
+<details><summary>Model answer</summary>
+
+Design as if an attacker is already inside some component. That leads to least
+privilege everywhere, short-lived credentials (OIDC), segmentation (namespaces
+with NetworkPolicies, separate accounts per environment), no shared secrets,
+signed artifacts verified at deploy, and strong logging, so a breach of one
+part stays small and visible. This course follows that idea: Part 3 shrinks
+the blast radius, Part 4 makes the attempt visible.
+</details>
+
+**11. How do you test that your detections actually work?**
+
+<details><summary>Model answer</summary>
+
+Simulate the attacks and check the alerts fire: re-run attack scripts (as in
+Part 2 and Lab 18), use adversary-emulation tools mapped to **MITRE ATT&CK**,
+run purple-team exercises (attackers and defenders together), and add
+regression tests for detection rules (sample log in, expected finding out).
+Track detection coverage against ATT&CK techniques and fix the gaps.
+</details>
+
+**12. What are the risks of letting AI take automatic actions during an incident?**
+
+<details><summary>Model answer</summary>
+
+A wrong diagnosis can trigger a harmful action (deleting the wrong resources,
+or causing an outage worse than the incident). Attacker-controlled data in logs
+can manipulate the model (prompt injection), possibly into helping the attack.
+Actions may be hard to audit or reverse. The safe pattern: AI suggests, a human
+approves, automation executes only pre-approved, reversible playbooks, and
+everything is logged.
+</details>
 
 ### References for Part 4
 

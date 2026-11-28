@@ -287,4 +287,316 @@ app *behaves* right.
 | gap vs. standards | Kubescape (NSA/MITRE) + kube-bench (CIS Benchmark) | 16b |
 | vulnerable running app | OWASP ZAP dynamic scan (DAST) | 17b |
 
+## Part 3 recap — what you learned
+
+Stop here before Part 4. You turned a plain pipeline into a DevSecOps pipeline:
+security checks at every stage, from the first commit to the running pod.
+
+### What you did, lab by lab
+
+| Lab | Control you added | Attack it stops |
+|---|---|---|
+| 11 | Hardened workload: non-root, read-only FS, no SA token, limits, NetworkPolicy, deploy by digest | A2, and limits A4 |
+| 12 | **OIDC federation**: short-lived, per-environment tokens instead of `KUBECONFIG_ADMIN` | A1's prize (nothing left to steal) |
+| 13 | Removed the injectable workflow; untrusted input goes through `env:` | A1 |
+| 14 | Scans (secrets, SAST, SCA, IaC/policy, workflow lint) + the secure `20-ci` / `21-cd` pipelines | A1, A4, and much more |
+| 15 | Pod Security `restricted` on `dev` and `prod` | A2 for *any* pod |
+| 16 | OPA **Gatekeeper** admission policies (+ the same rules in CI with conftest) | A2 rogue pods, A3 tag hotfixes |
+| 16b | Benchmarks: **Kubescape** (NSA-CISA, MITRE) and **kube-bench** (CIS) | Gaps you didn't know you had |
+| 17 | **cosign** keyless signing in CI, verification in CD | A3 |
+| 17b | **OWASP ZAP** DAST against the running app | Runtime web flaws |
+
+### The secure pipeline you built
+
+```mermaid
+flowchart LR
+  push[Push or PR] --> scans
+
+  subgraph ci["20-ci.yml (secure CI)"]
+    scans["make scan<br/>Gitleaks · Semgrep/Bandit ·<br/>Trivy SCA · Hadolint/Trivy/Conftest"]
+    wf["make scan-workflows<br/>actionlint · zizmor"]
+    kscape["make scan-config<br/>Kubescape"]
+    build["Build + push image,<br/>Trivy image scan, SBOM"]
+    sign["cosign sign<br/>(keyless, by digest)"]
+    scans --> wf --> kscape --> build --> sign
+  end
+
+  subgraph cd["21-cd.yml (secure CD)"]
+    verify["cosign verify"]
+    oidc["OIDC token<br/>(minutes, one namespace)"]
+    deploy["Deploy by digest"]
+    verify --> oidc --> deploy
+  end
+
+  sign -- "CI succeeded on main" --> verify
+
+  subgraph cluster["kind cluster"]
+    adm["Admission:<br/>Pod Security restricted<br/>+ Gatekeeper"]
+    pod["Hardened pod<br/>non-root · read-only · no token"]
+    adm --> pod
+  end
+
+  deploy --> adm
+  pod -. "make dast (ZAP)" .-> zap[DAST report]
+```
+
+**Shift left, then enforce:** most problems are caught on your laptop or in the
+PR (`make scan`, conftest, Kubescape). Whatever slips through is refused at the
+cluster door (Pod Security, Gatekeeper, signature verification). And the
+running app is still tested from the outside (ZAP).
+
+### Every attack, and what stops it now
+
+| Attack (Part 2) | Stopped by | Lab |
+|---|---|---|
+| A1 injection | `env:` instead of `${{ }}` in shell, pinned actions, read-only token, `scan-workflows` | 13, 14 |
+| A1 stolen kubeconfig | OIDC: nothing long-lived to steal; tokens last minutes and only work in one namespace | 12 |
+| A2 pod takeover | Non-root, read-only FS, no SA token, tight RBAC | 11 |
+| A2 any insecure pod | Pod Security `restricted` | 15 |
+| A2 rogue pod / bad manifest | Gatekeeper + conftest | 16 |
+| A3 image swap | Deploy by digest, cosign verify, Gatekeeper `prod-digest-only` | 16, 17 |
+| A4 RCE + SQLi | SAST in CI, parameterised SQL, no debug route, no token in the pod | 11, 14 |
+
+### This lab vs a real company
+
+| In this lab | In a real company | Examples |
+|---|---|---|
+| OIDC trust configured on the kind API server | Cloud IAM trusts GitHub's OIDC provider | AWS IAM role + `aws-actions/configure-aws-credentials`, Azure workload identity federation, GCP Workload Identity Federation |
+| Gitleaks, Semgrep/Bandit, Trivy as containers | The same tools, or a platform | GitHub Advanced Security (CodeQL, secret scanning, Dependabot), Snyk, SonarQube, Wiz, Prisma Cloud |
+| Gatekeeper policies | Gatekeeper or **Kyverno**, managed centrally | Policy libraries per cluster, exceptions tracked |
+| Pod Security `restricted` labels | The same built-in standard, set on every namespace | Plus cloud guardrails (AWS SCPs, Azure Policy) |
+| cosign keyless signing + `ci/verify.sh` | Signature verification **in the cluster** at admission | Sigstore policy-controller, Kyverno `verifyImages`, AWS Signer, Notation |
+| `environment: prod` in `21-cd.yml` | Required reviewers + protected branches before prod | GitHub Environments, change management |
+| kube-bench on kind | CIS checks on managed clusters | EKS/AKS/GKE security posture tools, Kubescape operator |
+| ZAP baseline on demand | DAST on every release or nightly | OWASP ZAP in CI, Burp Suite Enterprise, StackHawk |
+
+### Commands you used in Part 3
+
+| Command | What it does |
+|---|---|
+| `make deploy ENV=dev` | Deploy the hardened manifests by digest |
+| `make oidc` / `make oidc-vars` | Trust GitHub OIDC for this repo / publish cluster details as repo variables |
+| `gh secret delete KUBECONFIG_ADMIN` | Remove the stealable credential |
+| `make scan` | Secrets + SAST + SCA + IaC/policy |
+| `make scan-sast` / `scan-deps` / `scan-iac` / `scan-secrets` | Run one scan family on its own |
+| `make policy-test` | Unit-test the Rego policies |
+| `make scan-workflows` | actionlint + zizmor on `.github/workflows` |
+| `make scan-image` / `make sbom` | Trivy image scan / CycloneDX SBOM |
+| `platform/psa-restricted.sh` | Enforce Pod Security `restricted` on `dev` and `prod` |
+| `make gatekeeper` | Install Gatekeeper and the policies |
+| `make scan-config` / `make cis` | Kubescape on manifests / kube-bench on the cluster |
+| `make dast ENV=dev` | OWASP ZAP baseline against the running app |
+
+### Check yourself
+
+You're ready for Part 4 if you can answer these without looking:
+
+1. Why is OIDC safer than storing a kubeconfig, even a least-privilege one?
+2. What's the difference between Pod Security and Gatekeeper? Why use both?
+3. SAST, SCA, IaC scanning and DAST: what does each one look at?
+4. What does cosign keyless signing prove, and where is it checked?
+5. Why run the same rules in CI (conftest) *and* at admission (Gatekeeper)?
+6. kube-bench still shows FAILs on kind. Is the lab broken?
+
+<details>
+<summary><b>Show answers</b> (try first, then check)</summary>
+
+**1. Why is OIDC safer than a stored kubeconfig?**
+There's **nothing stored to steal**. Each run gets a GitHub-signed token that
+lasts minutes, and the cluster only accepts it from *your* repo, on `main`, for
+the right **environment**, mapping it to a Role in **one** namespace. A stolen
+token expires almost immediately and can't touch `prod` from `dev`. A stored
+kubeconfig works anywhere, for anyone, until someone remembers to rotate it.
+
+**2. Pod Security vs Gatekeeper?**
+**Pod Security** is built into Kubernetes and checks one thing: how securely a
+*pod* is configured (non-root, no privilege escalation, capabilities,
+seccomp). **Gatekeeper** checks *any* resource against *your own* rules (only
+our registry, no `:latest`, limits required, digests only in prod). Pod
+Security is the quick, standard baseline; Gatekeeper covers everything else.
+
+**3. What does each scan type look at?**
+**SAST** reads your source code for insecure patterns (Semgrep, Bandit).
+**SCA** checks your dependencies for known CVEs (Trivy). **IaC/config
+scanning** checks the Dockerfile and Kubernetes manifests (Hadolint, Trivy,
+Conftest, Kubescape). **DAST** attacks the *running* app over HTTP (ZAP).
+Static scans see the code; DAST sees how it behaves when deployed.
+
+**4. What does cosign keyless signing prove?**
+That the image (by **digest**) was built and signed by **your repo's
+workflow**: the signing certificate is tied to the workflow's GitHub identity,
+and the signature is recorded in a public transparency log. The CD workflow
+checks it with `ci/verify.sh` before deploying, so A3's backdoored image is
+refused.
+
+**5. Why the same rules in CI and at admission?**
+**CI (shift left)** gives fast, friendly feedback: the PR fails before anything
+ships. **Admission** is the enforcement point that can't be skipped: it also
+catches changes made *outside* the pipeline, like a hand-typed `kubectl set
+image` (A3). One is for developers, the other is the guarantee.
+
+**6. Is the lab broken if kube-bench shows FAILs?**
+No. kind is a developer cluster, not a hardened distribution, so some CIS
+checks fail. That's the lesson: a benchmark measures the distance between what
+you run and the standard. In production you fix or formally accept each
+finding.
+
+</details>
+
+### Interview questions — Part 3
+
+These are core DevSecOps interview topics. Answer out loud, then open the model
+answer.
+
+#### Fundamentals
+
+**1. What does "shift left" mean in DevSecOps? Give examples from this course.**
+
+<details><summary>Model answer</summary>
+
+Running security checks as **early** as possible, where fixing is cheap: on the
+laptop and in the PR, instead of in production. Examples: `make scan` before
+pushing, conftest running the same rules as Gatekeeper in CI, actionlint and
+zizmor on workflow files, Kubescape on manifests before they reach a cluster.
+Shift left doesn't remove the need for enforcement at deploy time and
+monitoring at runtime; it's the first layer, not the only one.
+</details>
+
+**2. Explain SAST, SCA, DAST and IaC scanning, with a tool for each.**
+
+<details><summary>Model answer</summary>
+
+**SAST** (static code analysis): finds insecure code patterns, e.g. Semgrep,
+Bandit, CodeQL. **SCA** (software composition analysis): finds known CVEs and
+licence issues in dependencies, e.g. Trivy, Dependabot, Snyk. **DAST**:
+tests the running app from outside, e.g. OWASP ZAP, Burp. **IaC scanning**:
+checks infrastructure code and manifests, e.g. Hadolint (Dockerfiles), Trivy
+config, Checkov, Kubescape, Conftest. Each sees things the others can't.
+</details>
+
+**3. What is an SBOM, and why do companies need one?**
+
+<details><summary>Model answer</summary>
+
+A **Software Bill of Materials** lists every component and version inside an
+artifact (here, a CycloneDX SBOM of the image from `make sbom`). When a new
+critical CVE appears (Log4Shell is the classic example), you can search your
+SBOMs to know in minutes which images are affected, instead of guessing.
+Regulators and customers increasingly require them.
+</details>
+
+**4. What's in a hardened Kubernetes pod spec?**
+
+<details><summary>Model answer</summary>
+
+`runAsNonRoot: true` with a fixed UID, `readOnlyRootFilesystem: true`,
+`allowPrivilegeEscalation: false`, `capabilities: drop: ["ALL"]`, a
+`seccompProfile` (`RuntimeDefault`), CPU/memory requests and limits, readiness
+and liveness probes, `automountServiceAccountToken: false` (unless the app
+needs the API), an image pinned by digest, and a NetworkPolicy limiting traffic.
+</details>
+
+#### Applied
+
+**5. How does GitHub Actions OIDC federation work, step by step?**
+
+<details><summary>Model answer</summary>
+
+1) The job asks GitHub for an **OIDC token** (needs `permissions: id-token:
+write`). 2) GitHub returns a short-lived signed JWT with claims such as `repo`,
+`ref`, `environment` and an `aud` (audience). 3) The job presents it to the
+target (cloud IAM, or here the Kubernetes API server). 4) The target verifies
+the signature against GitHub's public keys and checks the claims match its
+trust policy (this repo, `main`, `environment: dev`). 5) It grants a
+short-lived, least-privilege identity. No secret is stored anywhere.
+</details>
+
+**6. A scanner fails the build with a HIGH CVE in a base image. What do you do?**
+
+<details><summary>Model answer</summary>
+
+Check whether a **fix exists** (our gate uses `--ignore-unfixed`, so it does):
+update the base image or package and rebuild. If it can't be fixed right now,
+assess real exploitability (is the vulnerable code reachable? is it exposed?),
+then either fix urgently or record a **time-limited, documented exception**
+with an owner. Never just disable the gate. Pin and regularly refresh base
+images (Dependabot/Renovate) so this happens less.
+</details>
+
+**7. How do you stop the pipeline itself from becoming the attack path?**
+
+<details><summary>Model answer</summary>
+
+Least-privilege `GITHUB_TOKEN` (`contents: read` by default), actions pinned to
+**commit SHAs**, no untrusted input in `run:` (use `env:`), no long-lived
+secrets (OIDC), `persist-credentials: false` on checkout, ephemeral and
+isolated runners, protected branches and environments with reviewers, and
+linting the workflows themselves (actionlint, zizmor), all of which Lab 14 does.
+</details>
+
+**8. Gatekeeper vs Kyverno: how would you choose?**
+
+<details><summary>Model answer</summary>
+
+Both are Kubernetes admission controllers. **Gatekeeper** uses OPA and the
+**Rego** language: very powerful, and Rego is reusable outside Kubernetes (e.g.
+conftest in CI, as in this course). **Kyverno** writes policies as Kubernetes
+YAML, which most teams find easier, and can also mutate and generate resources
+and verify image signatures natively. Choose based on team skills, existing
+OPA use and whether you need mutation or signature verification built in.
+</details>
+
+#### Design and senior-level
+
+**9. Design the security gates for a pipeline. Where does each check go, and which ones block?**
+
+<details><summary>Model answer</summary>
+
+**Pre-commit / IDE:** secret scanning, linters (fast, advisory). **PR (CI):**
+SAST, SCA, IaC/policy, workflow lint: **block** on high-confidence findings
+with available fixes. **Build:** image scan, SBOM, **sign** by digest.
+**Deploy:** verify signature, deploy by digest, required approval for prod.
+**Admission:** Pod Security + policy engine (**always enforced**).
+**Runtime:** DAST, audit logs, runtime detection (Falco), alerting. Block on
+what you can act on; track the rest, or people learn to ignore the pipeline.
+</details>
+
+**10. Explain SLSA and how this course's pipeline relates to it.**
+
+<details><summary>Model answer</summary>
+
+**SLSA** (Supply-chain Levels for Software Artifacts) is a framework of
+increasing guarantees about *how* an artifact was built: scripted builds,
+build **provenance** (signed metadata about the source, builder and steps),
+hardened and isolated build platforms. This course covers key pieces: builds
+run only from the pipeline, images are signed with an identity tied to the
+repo's workflow (cosign keyless), deployed by digest, and verified before
+deploy. Reaching higher SLSA levels would add signed provenance attestations
+and isolated, ephemeral build runners.
+</details>
+
+**11. How do you handle false positives and exceptions without weakening security?**
+
+<details><summary>Model answer</summary>
+
+Triage each finding: is it real, is it reachable, is it exploitable? Suppress
+a false positive **narrowly** (one rule, one line or path), with a comment
+explaining why, as `21-cd.yml` does for zizmor's `workflow_run` warning. Real
+risks you can't fix yet get a **time-limited exception** with an owner and a
+ticket. Review exceptions regularly, and tune rules that are noisy. A gate that
+cries wolf gets disabled, which is worse than no gate.
+</details>
+
+**12. How would you secure a multi-tenant cluster where several teams deploy?**
+
+<details><summary>Model answer</summary>
+
+A namespace per team with RBAC scoped to it, Pod Security `restricted`
+everywhere, NetworkPolicies (default deny), ResourceQuotas and LimitRanges,
+admission policies (allowed registries, signed images only, no privileged
+pods), separate deploy identities per team and environment (OIDC with claims),
+audit logging, and centrally managed policy with tracked exceptions. For strong
+isolation between untrusted tenants, use separate clusters.
+</details>
+
 → Continue to **`labs/part4.md`** to catch the next attempt.
