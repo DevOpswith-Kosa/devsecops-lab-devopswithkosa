@@ -148,7 +148,7 @@ actually works**, not just the command to run. Full command list:
 [`labs/part2.md`](labs/part2.md). Read [`attack/README.md`](attack/README.md)
 first.
 
-Each attack maps to an OWASP CI/CD Top-10 risk and is fixed later in Part 3.
+Each attack maps to an OWASP CI/CD Top-10 risk and is fixed later in Part 3. New to these labels? Read [the OWASP lists](labs/part1.md#before-part-2--the-owasp-lists-youll-meet) first.
 
 ### 4.0 The attacker box
 
@@ -267,7 +267,7 @@ workload handed over the keys.
 ---
 
 ### 4.3 Attack A3 — swap the image without touching git
-**OWASP CICD-SEC-5 (artifact integrity).**
+**OWASP CICD-SEC-9 (artifact integrity).**
 
 The Part 1 pipeline deploys the **mutable tag** `:dev`. Anyone who can push to
 the registry can replace what `:dev` points at — no pull request, no pipeline,
@@ -295,7 +295,7 @@ Step by step the script:
 ---
 
 ### 4.4 Attack A4 — break in through the app itself (RCE + SQLi)
-**OWASP Web Top 10 A03 (Injection).**
+**OWASP Web Top 10 A05:2025 Injection (A03:2021).**
 
 A1–A3 attacked the CI/CD *system*. A4 attacks the **application** — over plain
 `curl`, with **no stolen credential at all**. It's the reminder that hardening
@@ -345,8 +345,8 @@ in Part 4 you re-run these attacks against the hardened cluster to watch them
 |---|---|---|
 | A1 injection → stolen kubeconfig | SEC-4, SEC-6 | untrusted input in a pipeline = remote code execution; long-lived creds = total loss |
 | A2 pod & namespace takeover | SEC-6 | a weak workload hands the cluster to anyone who reaches it |
-| A3 image swap | SEC-5 | mutable tags mean "deployed" ≠ "reviewed" |
-| A4 app RCE + SQLi | A03 (Web) | the app is attack surface too; input in a shell or SQL reads pod secrets / the DB |
+| A3 image swap | SEC-9 | mutable tags mean "deployed" ≠ "reviewed" |
+| A4 app RCE + SQLi | A05:2025 (Web) | the app is attack surface too; input in a shell or SQL reads pod secrets / the DB |
 
 ---
 

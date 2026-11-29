@@ -622,4 +622,75 @@ which steps actually take the time.
 - the deployment runs as root with a powerful token inside the pod
 - images deploy by a **mutable tag**, so "what's running" can change silently
 
+## Before Part 2 — the OWASP lists you'll meet
+
+Part 2 labels every attack with an **OWASP** risk ID, like `CICD-SEC-4` or
+`A05:2025`. Read this once so those labels mean something.
+
+**OWASP** (the Open Worldwide Application Security Project) is a non-profit
+that publishes free, community-written security standards. Its **Top 10**
+lists are the most common way the industry names security risks, so you'll see
+them in job interviews, audits, scanner reports and security tickets.
+
+This course uses two of them.
+
+### 1. OWASP Top 10 CI/CD Security Risks (the main list for this course)
+
+Risks in **how software is built and delivered**: the pipeline, its
+credentials and its artifacts.
+
+| ID | Risk | In plain words | In this course |
+|---|---|---|---|
+| CICD-SEC-1 | Insufficient Flow Control Mechanisms | Code can reach production without review or approval | Partly: `prod` environment with reviewers (`21-cd.yml`), branch protection |
+| CICD-SEC-2 | Inadequate Identity and Access Management | Too many accounts, too much access, identities nobody manages | Partly: per-environment OIDC identities (Lab 12) |
+| CICD-SEC-3 | Dependency Chain Abuse | Malicious or compromised packages pulled into the build | Partly: Trivy dependency scan (`make scan-deps`), pinned dependencies |
+| **CICD-SEC-4** | **Poisoned Pipeline Execution (PPE)** | An attacker gets *their* commands run by your pipeline | ✔ **Attack A1** (Labs 6–8), fixed in Labs 13–14 |
+| CICD-SEC-5 | Insufficient Pipeline-Based Access Controls (PBAC) | A pipeline job can do far more than its task needs | Partly: `permissions: write-all` → least privilege (Lab 14) |
+| **CICD-SEC-6** | **Insufficient Credential Hygiene** | Long-lived, over-powered, easy-to-leak secrets | ✔ **Attack A1** steals `KUBECONFIG_ADMIN`, fixed by OIDC (Lab 12) |
+| CICD-SEC-7 | Insecure System Configuration | Runners, registries and CI servers set up insecurely | Partly: self-hosted runner risks, kube-bench (Lab 16b) |
+| CICD-SEC-8 | Ungoverned Usage of 3rd Party Services | Third-party actions and integrations with unchecked access | Partly: actions pinned to commit SHAs (Lab 14) |
+| **CICD-SEC-9** | **Improper Artifact Integrity Validation** | Nothing proves the artifact you deploy is the one you built | ✔ **Attack A3**, fixed by digests + cosign (Labs 16–17) |
+| **CICD-SEC-10** | **Insufficient Logging and Visibility** | Attacks happen and nobody can see them | ✔ **Part 4**: audit log, detection, alerts |
+
+### 2. OWASP Top 10 (web applications), 2025 edition
+
+Risks in the **application itself**. The 2025 edition is the current one;
+older material uses the 2021 numbers (for example, Injection was **A03:2021**
+and is **A05:2025**).
+
+| ID | Risk | In this course |
+|---|---|---|
+| A01:2025 | Broken Access Control | Partly: over-broad RBAC in the Part 1 pod (A2), tight RBAC in Part 3 |
+| A02:2025 | Security Misconfiguration | ✔ The insecure Part 1 pod and cluster (A2), hardened in Part 3 |
+| A03:2025 | Software Supply Chain Failures | ✔ A1 and A3; SCA, SBOM and signing in Part 3 |
+| A04:2025 | Cryptographic Failures | Not covered |
+| **A05:2025** | **Injection** | ✔ **Attack A4**: command injection + SQL injection (Lab 10b) |
+| A06:2025 | Insecure Design | Not covered directly |
+| A07:2025 | Authentication Failures | Not covered |
+| A08:2025 | Software or Data Integrity Failures | ✔ A3: an unsigned image deployed; fixed with cosign (Lab 17) |
+| A09:2025 | Security Logging & Alerting Failures | ✔ Part 4: detection and alerting |
+| A10:2025 | Mishandling of Exceptional Conditions | Not covered |
+
+### Other OWASP resources in this course
+
+| Resource | What it is | Where |
+|---|---|---|
+| **OWASP ZAP** | A free dynamic scanner (DAST) that attacks a running web app | Lab 17b, `make dast` |
+| **OWASP ASVS** | A detailed checklist of security requirements for applications | Referenced in `docs/architecture.md` |
+| **OWASP Top 10 for LLM Applications** | Risks of apps that use AI models (prompt injection, data leaks…) | Relevant to the AI tools in Part 4 |
+| **OWASP CI/CD Security Cheat Sheet** | Practical hardening advice for pipelines | Good companion to Part 3 |
+
+You'll also see **CWE** IDs in scanner output (for example CWE-89 for SQL
+injection). CWE is a catalogue of weakness types run by MITRE, not OWASP; the
+OWASP lists group many CWEs into each risk.
+
+**Links:**
+[OWASP Top 10 CI/CD Security Risks](https://owasp.org/www-project-top-10-ci-cd-security-risks/) ·
+[OWASP Top 10:2025](https://owasp.org/Top10/2025/) ·
+[OWASP CI/CD Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html) ·
+[OWASP ZAP](https://www.zaproxy.org/) ·
+[OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) ·
+[OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/) ·
+[CWE (MITRE)](https://cwe.mitre.org/)
+
 → Continue to **`labs/part2.md`** and attack it.

@@ -28,6 +28,7 @@ with the table of contents. **Every command is copy-paste ready.**
   - [Part 1 recap — what you learned](#part-1-recap--what-you-learned)
   - [Interview questions — Part 1](#interview-questions--part-1)
   - [References for Part 1](#references-for-part-1)
+  - [Before Part 2 — the OWASP lists you'll meet](#before-part-2--the-owasp-lists-youll-meet)
 - **[Part 2 — Attack it: how each hack works, step by step](#part-2--attack-it-how-each-hack-works-step-by-step)**
   - [4.1 Attack A1 — poison the pipeline, steal the cluster credential](#41-attack-a1--poison-the-pipeline-steal-the-cluster-credential)
   - [4.2 Attack A2 — own the workload, then the namespace](#42-attack-a2--own-the-workload-then-the-namespace)
@@ -1061,6 +1062,77 @@ which steps actually take the time.
 - the deployment runs as root with a powerful token inside the pod
 - images deploy by a **mutable tag**, so "what's running" can change silently
 
+## Before Part 2 — the OWASP lists you'll meet
+
+Part 2 labels every attack with an **OWASP** risk ID, like `CICD-SEC-4` or
+`A05:2025`. Read this once so those labels mean something.
+
+**OWASP** (the Open Worldwide Application Security Project) is a non-profit
+that publishes free, community-written security standards. Its **Top 10**
+lists are the most common way the industry names security risks, so you'll see
+them in job interviews, audits, scanner reports and security tickets.
+
+This course uses two of them.
+
+### 1. OWASP Top 10 CI/CD Security Risks (the main list for this course)
+
+Risks in **how software is built and delivered**: the pipeline, its
+credentials and its artifacts.
+
+| ID | Risk | In plain words | In this course |
+|---|---|---|---|
+| CICD-SEC-1 | Insufficient Flow Control Mechanisms | Code can reach production without review or approval | Partly: `prod` environment with reviewers (`21-cd.yml`), branch protection |
+| CICD-SEC-2 | Inadequate Identity and Access Management | Too many accounts, too much access, identities nobody manages | Partly: per-environment OIDC identities (Lab 12) |
+| CICD-SEC-3 | Dependency Chain Abuse | Malicious or compromised packages pulled into the build | Partly: Trivy dependency scan (`make scan-deps`), pinned dependencies |
+| **CICD-SEC-4** | **Poisoned Pipeline Execution (PPE)** | An attacker gets *their* commands run by your pipeline | ✔ **Attack A1** (Labs 6–8), fixed in Labs 13–14 |
+| CICD-SEC-5 | Insufficient Pipeline-Based Access Controls (PBAC) | A pipeline job can do far more than its task needs | Partly: `permissions: write-all` → least privilege (Lab 14) |
+| **CICD-SEC-6** | **Insufficient Credential Hygiene** | Long-lived, over-powered, easy-to-leak secrets | ✔ **Attack A1** steals `KUBECONFIG_ADMIN`, fixed by OIDC (Lab 12) |
+| CICD-SEC-7 | Insecure System Configuration | Runners, registries and CI servers set up insecurely | Partly: self-hosted runner risks, kube-bench (Lab 16b) |
+| CICD-SEC-8 | Ungoverned Usage of 3rd Party Services | Third-party actions and integrations with unchecked access | Partly: actions pinned to commit SHAs (Lab 14) |
+| **CICD-SEC-9** | **Improper Artifact Integrity Validation** | Nothing proves the artifact you deploy is the one you built | ✔ **Attack A3**, fixed by digests + cosign (Labs 16–17) |
+| **CICD-SEC-10** | **Insufficient Logging and Visibility** | Attacks happen and nobody can see them | ✔ **Part 4**: audit log, detection, alerts |
+
+### 2. OWASP Top 10 (web applications), 2025 edition
+
+Risks in the **application itself**. The 2025 edition is the current one;
+older material uses the 2021 numbers (for example, Injection was **A03:2021**
+and is **A05:2025**).
+
+| ID | Risk | In this course |
+|---|---|---|
+| A01:2025 | Broken Access Control | Partly: over-broad RBAC in the Part 1 pod (A2), tight RBAC in Part 3 |
+| A02:2025 | Security Misconfiguration | ✔ The insecure Part 1 pod and cluster (A2), hardened in Part 3 |
+| A03:2025 | Software Supply Chain Failures | ✔ A1 and A3; SCA, SBOM and signing in Part 3 |
+| A04:2025 | Cryptographic Failures | Not covered |
+| **A05:2025** | **Injection** | ✔ **Attack A4**: command injection + SQL injection (Lab 10b) |
+| A06:2025 | Insecure Design | Not covered directly |
+| A07:2025 | Authentication Failures | Not covered |
+| A08:2025 | Software or Data Integrity Failures | ✔ A3: an unsigned image deployed; fixed with cosign (Lab 17) |
+| A09:2025 | Security Logging & Alerting Failures | ✔ Part 4: detection and alerting |
+| A10:2025 | Mishandling of Exceptional Conditions | Not covered |
+
+### Other OWASP resources in this course
+
+| Resource | What it is | Where |
+|---|---|---|
+| **OWASP ZAP** | A free dynamic scanner (DAST) that attacks a running web app | Lab 17b, `make dast` |
+| **OWASP ASVS** | A detailed checklist of security requirements for applications | Referenced in `docs/architecture.md` |
+| **OWASP Top 10 for LLM Applications** | Risks of apps that use AI models (prompt injection, data leaks…) | Relevant to the AI tools in Part 4 |
+| **OWASP CI/CD Security Cheat Sheet** | Practical hardening advice for pipelines | Good companion to Part 3 |
+
+You'll also see **CWE** IDs in scanner output (for example CWE-89 for SQL
+injection). CWE is a catalogue of weakness types run by MITRE, not OWASP; the
+OWASP lists group many CWEs into each risk.
+
+**Links:**
+[OWASP Top 10 CI/CD Security Risks](https://owasp.org/www-project-top-10-ci-cd-security-risks/) ·
+[OWASP Top 10:2025](https://owasp.org/Top10/2025/) ·
+[OWASP CI/CD Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/CI_CD_Security_Cheat_Sheet.html) ·
+[OWASP ZAP](https://www.zaproxy.org/) ·
+[OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/) ·
+[OWASP Top 10 for LLM Applications](https://genai.owasp.org/llm-top-10/) ·
+[CWE (MITRE)](https://cwe.mitre.org/)
+
 **Next:** [Part 2 — Attack it →](#part-2--attack-it-how-each-hack-works-step-by-step) · [↑ Contents](#contents)
 
 
@@ -1073,7 +1145,7 @@ actually works**, not just the command to run. Full command list:
 [Part 2 — the exact copy-paste lab steps](#part-2--the-exact-copy-paste-lab-steps) (below). Read [`attack/README.md`](attack/README.md)
 first.
 
-Each attack maps to an OWASP CI/CD Top-10 risk and is fixed later in Part 3.
+Each attack maps to an OWASP CI/CD Top-10 risk and is fixed later in Part 3. New to these labels? Read [the OWASP lists](#before-part-2--the-owasp-lists-youll-meet) first.
 
 ### 4.0 The attacker box
 
@@ -1192,7 +1264,7 @@ workload handed over the keys.
 ---
 
 ### 4.3 Attack A3 — swap the image without touching git
-**OWASP CICD-SEC-5 (artifact integrity).**
+**OWASP CICD-SEC-9 (artifact integrity).**
 
 The Part 1 pipeline deploys the **mutable tag** `:dev`. Anyone who can push to
 the registry can replace what `:dev` points at — no pull request, no pipeline,
@@ -1220,7 +1292,7 @@ Step by step the script:
 ---
 
 ### 4.4 Attack A4 — break in through the app itself (RCE + SQLi)
-**OWASP Web Top 10 A03 (Injection).**
+**OWASP Web Top 10 A05:2025 Injection (A03:2021).**
 
 A1–A3 attacked the CI/CD *system*. A4 attacks the **application** — over plain
 `curl`, with **no stolen credential at all**. It's the reminder that hardening
@@ -1270,8 +1342,8 @@ in Part 4 you re-run these attacks against the hardened cluster to watch them
 |---|---|---|
 | A1 injection → stolen kubeconfig | SEC-4, SEC-6 | untrusted input in a pipeline = remote code execution; long-lived creds = total loss |
 | A2 pod & namespace takeover | SEC-6 | a weak workload hands the cluster to anyone who reaches it |
-| A3 image swap | SEC-5 | mutable tags mean "deployed" ≠ "reviewed" |
-| A4 app RCE + SQLi | A03 (Web) | the app is attack surface too; input in a shell or SQL reads pod secrets / the DB |
+| A3 image swap | SEC-9 | mutable tags mean "deployed" ≠ "reviewed" |
+| A4 app RCE + SQLi | A05:2025 (Web) | the app is attack surface too; input in a shell or SQL reads pod secrets / the DB |
 
 ---
 
@@ -1408,7 +1480,7 @@ signature**.
 
 **What you're doing:** attacking the *application*, not the pipeline — over plain
 `curl`, with **no stolen credential at all**. A1–A3 abused the CI/CD system; this
-is the other front door: **OWASP Top 10 A03 (Injection)** in the running app. A
+is the other front door: **OWASP Top 10 A05:2025 Injection** (A03 in the 2021 list) in the running app. A
 left-on debug endpoint runs your shell commands (RCE), and a legacy search
 endpoint concatenates your input into SQL (SQLi).
 
@@ -1472,8 +1544,8 @@ rm -f app/insecure_demo.py     # un-arm the A4 app vuln, if you armed it
 |--------|-----------|------------|
 | A1 injection → stolen kubeconfig | SEC-4, SEC-6 | untrusted input in a pipeline = RCE; long-lived creds = total loss |
 | A2 pod & namespace takeover | SEC-6 | a weak workload hands the cluster to anyone who reaches it |
-| A3 image swap | SEC-5 | mutable tags mean "what's deployed" is not "what you reviewed" |
-| A4 app RCE + SQLi | A03 (Web Top 10) | the app is attack surface too; untrusted input in a shell or SQL = game over |
+| A3 image swap | SEC-9 | mutable tags mean "what's deployed" is not "what you reviewed" |
+| A4 app RCE + SQLi | A05:2025 Injection (Web Top 10) | the app is attack surface too; untrusted input in a shell or SQL = game over |
 
 Keep the vulnerable workflow for now. In Part 3 you'll fix each hole and, in
 Part 4, re-run these attacks to watch them fail or get caught.
@@ -1525,7 +1597,7 @@ These are not textbook attacks. Each one has happened to real organisations:
 | **A1** moving tags on actions | A tag like `@v5` silently pointed at malicious code | **tj-actions/changed-files, Mar 2025 (CVE-2025-30066):** tags were repointed to code that dumped secrets into public build logs |
 | **A2** abusing a weak workload | Root containers, mounted tokens, broad RBAC | **Tesla, 2018:** an exposed Kubernetes console with cloud credentials was used to run cryptominers |
 | **A3** swapping an image | Tampering with what gets deployed, outside code review | The reason supply-chain frameworks (SLSA) and image signing exist |
-| **A4** RCE + SQL injection | OWASP Top 10 **A03 Injection**: input reaches a shell or a query | One of the most common web vulnerabilities, year after year |
+| **A4** RCE + SQL injection | OWASP Top 10 **A05:2025 Injection**: input reaches a shell or a query | One of the most common web vulnerabilities, year after year |
 
 | In this lab | In the real world |
 |---|---|
@@ -1586,7 +1658,7 @@ changed, so git, the YAML and the pipeline all look identical. Nothing checks
 **5. How is A4 different?**
 A1–A3 attack the CI/CD system. A4 attacks the **running application** over
 plain HTTP, with no credentials at all, through injection into a shell and a
-SQL query (OWASP A03). Securing the pipeline isn't enough: the app is attack
+SQL query (OWASP A05:2025 Injection). Securing the pipeline isn't enough: the app is attack
 surface too.
 
 **6. Which secret made A1 so damaging?**

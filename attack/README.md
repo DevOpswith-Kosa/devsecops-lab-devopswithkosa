@@ -17,7 +17,7 @@ the next attempt.
 |---|------|-----------|----------------|--------|
 | A1 | Poisoned pipeline execution | SEC-4 | issue title → shell on the self-hosted runner → steal the admin kubeconfig | `a1-pipeline-injection/` |
 | A2 | Workload & namespace takeover | SEC-6 | root pod + mounted over-privileged ServiceAccount token | `a2-pod-compromise/` |
-| A3 | Supply-chain tag mutation | SEC-5 | deploy uses a mutable `:dev` tag, not a digest | `a3-image-tampering/` |
+| A3 | Supply-chain tag mutation | SEC-9 | deploy uses a mutable `:dev` tag, not a digest | `a3-image-tampering/` |
 
 They chain: **A1** steals the cluster credential, **A2** uses it to own the
 workload and the namespace, **A3** shows you don't even need the pipeline once

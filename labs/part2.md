@@ -4,6 +4,9 @@
 > cluster and a listener on `127.0.0.1`. Nothing leaves your machine. You do
 > this to understand the defences in Part 3 — read `attack/README.md` first.
 
+> **New to OWASP labels** like `CICD-SEC-4` or `A05:2025`? Read
+> [the OWASP lists](part1.md#before-part-2--the-owasp-lists-youll-meet) at the end of Part 1 first.
+
 **What this part is:** you have a working pipeline; now you prove it isn't safe.
 Three attacks, each mapping to an OWASP CI/CD Top-10 risk, each fixed later in
 Part 3. For the *why each attack works* explanation in plain English, see
@@ -127,7 +130,7 @@ signature**.
 
 **What you're doing:** attacking the *application*, not the pipeline — over plain
 `curl`, with **no stolen credential at all**. A1–A3 abused the CI/CD system; this
-is the other front door: **OWASP Top 10 A03 (Injection)** in the running app. A
+is the other front door: **OWASP Top 10 A05:2025 Injection** (A03 in the 2021 list) in the running app. A
 left-on debug endpoint runs your shell commands (RCE), and a legacy search
 endpoint concatenates your input into SQL (SQLi).
 
@@ -191,8 +194,8 @@ rm -f app/insecure_demo.py     # un-arm the A4 app vuln, if you armed it
 |--------|-----------|------------|
 | A1 injection → stolen kubeconfig | SEC-4, SEC-6 | untrusted input in a pipeline = RCE; long-lived creds = total loss |
 | A2 pod & namespace takeover | SEC-6 | a weak workload hands the cluster to anyone who reaches it |
-| A3 image swap | SEC-5 | mutable tags mean "what's deployed" is not "what you reviewed" |
-| A4 app RCE + SQLi | A03 (Web Top 10) | the app is attack surface too; untrusted input in a shell or SQL = game over |
+| A3 image swap | SEC-9 | mutable tags mean "what's deployed" is not "what you reviewed" |
+| A4 app RCE + SQLi | A05:2025 Injection (Web Top 10) | the app is attack surface too; untrusted input in a shell or SQL = game over |
 
 Keep the vulnerable workflow for now. In Part 3 you'll fix each hole and, in
 Part 4, re-run these attacks to watch them fail or get caught.
@@ -244,7 +247,7 @@ These are not textbook attacks. Each one has happened to real organisations:
 | **A1** moving tags on actions | A tag like `@v5` silently pointed at malicious code | **tj-actions/changed-files, Mar 2025 (CVE-2025-30066):** tags were repointed to code that dumped secrets into public build logs |
 | **A2** abusing a weak workload | Root containers, mounted tokens, broad RBAC | **Tesla, 2018:** an exposed Kubernetes console with cloud credentials was used to run cryptominers |
 | **A3** swapping an image | Tampering with what gets deployed, outside code review | The reason supply-chain frameworks (SLSA) and image signing exist |
-| **A4** RCE + SQL injection | OWASP Top 10 **A03 Injection**: input reaches a shell or a query | One of the most common web vulnerabilities, year after year |
+| **A4** RCE + SQL injection | OWASP Top 10 **A05:2025 Injection**: input reaches a shell or a query | One of the most common web vulnerabilities, year after year |
 
 | In this lab | In the real world |
 |---|---|
@@ -305,7 +308,7 @@ changed, so git, the YAML and the pipeline all look identical. Nothing checks
 **5. How is A4 different?**
 A1–A3 attack the CI/CD system. A4 attacks the **running application** over
 plain HTTP, with no credentials at all, through injection into a shell and a
-SQL query (OWASP A03). Securing the pipeline isn't enough: the app is attack
+SQL query (OWASP A05:2025 Injection). Securing the pipeline isn't enough: the app is attack
 surface too.
 
 **6. Which secret made A1 so damaging?**
