@@ -25,8 +25,15 @@ helm install falco falcosecurity/falco \
 kubectl -n falco logs -l app.kubernetes.io/name=falco -f
 ```
 
-Then run `attack/a2-pod-compromise/exploit.sh` and watch Falco fire a
-"Terminal shell in container" alert the instant the exec happens — the runtime
+Then open an interactive shell in the pod and watch Falco fire a
+"Terminal shell in container" alert the instant the exec happens:
+
+```bash
+kubectl --context kind-devsecops -n dev exec -it deploy/kubenotes -- sh
+```
+
+(`attack/a2-pod-compromise/exploit.sh` runs non-interactive commands, which
+the terminal-shell rule does not match.) This is the runtime
 complement to the API-level `RUNTIME-EXEC` finding from `detect/detect.py`.
 
 The default Falco ruleset already covers the attacks in this lab: terminal

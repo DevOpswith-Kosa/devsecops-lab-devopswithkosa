@@ -5,10 +5,10 @@ on. It's now in history forever, even if the next commit removes it.
 
 **Break.**
 ```bash
-cat >> app/config_local.py <<'PY'
-AWS_ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
-AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-PY
+# a fake, random, AWS-shaped key (the famous AWS docs example key is
+# allowlisted in .gitleaks.toml, so it would NOT be flagged)
+fake="AKIA$(LC_ALL=C tr -dc 'A-Z2-7' </dev/urandom | head -c 16)"
+printf 'AWS_ACCESS_KEY_ID = "%s"\n' "$fake" >> app/config_local.py
 git add app/config_local.py && git commit -m "temp test config"
 ```
 
@@ -21,6 +21,8 @@ Gitleaks reports the file, line, and rule. In CI, `20-ci.yml` fails the push.
 **Fix.** Remove it from history, not just the tip:
 ```bash
 git rm app/config_local.py && git commit -m "remove secret"
+make scan-secrets          # STILL fails: the key is in history
+git reset --hard HEAD~2    # lab only (not pushed): drop both commits
 # already pushed? rotate the key immediately and scrub history (git filter-repo).
 ```
 Real secrets belong in a secret manager or, for the pipeline, in **OIDC

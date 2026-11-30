@@ -87,6 +87,10 @@ only work from your pipeline. Delete the old secret:
 gh secret delete KUBECONFIG_ADMIN
 ```
 
+> **Heads-up:** the Part 1 pipeline (`10-ci-insecure.yml`) still reads that
+> secret, so any push between now and Lab 14 goes **red at the deploy step**.
+> That's expected — Lab 14 replaces it with the OIDC-based `20-ci.yml`/`21-cd.yml`.
+
 ---
 
 ## Lab 13 — Remove the injection, fix the input handling  *(closes A1)*
@@ -157,13 +161,18 @@ standard, cluster-wide.
 
 ```bash
 platform/psa-restricted.sh                                       # labels dev/prod "restricted"
-kubectl --context kind-devsecops -n dev apply -f k8s/insecure/   # now rejected
+kubectl --context kind-devsecops -n dev apply -f k8s/insecure/   # pods now refused
+kubectl --context kind-devsecops -n dev get events --field-selector reason=FailedCreate
 ```
 
-The second command tries to apply the insecure Part 1 manifest again. You'll see
-a **PodSecurity "restricted" violation** listing exactly what's wrong
-(`runAsNonRoot`, `allowPrivilegeEscalation`, capabilities, seccomp). The pod no
-longer fits — which is the point. (The hardened deployment still runs fine.)
+The second command tries to apply the insecure Part 1 manifest again. Pod
+Security checks **pods**, not Deployments, so the `apply` itself succeeds with a
+**warning** listing exactly what's wrong (`runAsNonRoot`,
+`allowPrivilegeEscalation`, capabilities, seccomp) — and then every pod the
+Deployment tries to create is **refused** (`FailedCreate` events). A bare pod
+(like A2's `rogue-miner`) is rejected outright with `Forbidden`. The pod no
+longer fits — which is the point. Put the app back with `make deploy ENV=dev`
+(the hardened deployment runs fine).
 
 ---
 
@@ -244,6 +253,12 @@ confirm the tool is present (real signing needs the pipeline + internet):
 # (runs in CI; to try locally you need cosign + internet for Fulcio/Rekor)
 cosign version
 ```
+
+Note where the check lives: the signature is verified by the **CD pipeline**
+before it deploys. The cluster itself does not check signatures — Gatekeeper's
+`prod-digest-only` rule only demands a digest. Real platforms add admission-time
+verification (Sigstore policy-controller or Kyverno `verifyImages`) so a
+hand-applied unsigned image is refused too.
 
 ---
 
