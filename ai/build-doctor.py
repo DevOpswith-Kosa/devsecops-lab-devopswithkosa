@@ -56,7 +56,7 @@ def main() -> int:
 
     if a.dry_run or not _client.have_key():
         if not a.dry_run:
-            print("No Claude credential (set ANTHROPIC_API_KEY or run 'ant auth login') -- showing the prompt instead.\n", file=sys.stderr)
+            print("No Claude credential (set ANTHROPIC_API_KEY) -- showing the prompt instead.\n", file=sys.stderr)
         print(f"# system\n{SYSTEM}\n\n# user\n{prompt}")
         return 0
 

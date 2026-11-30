@@ -14,7 +14,7 @@ defend a system.
 
 And three AI tools (in `ai/`) that read those signals. They use Claude
 (`claude-opus-5-5`); install the SDK (`python3 -m pip install anthropic`, ideally
-in a virtualenv) and set `ANTHROPIC_API_KEY` or run `ant auth login`. **Without a
+in a virtualenv) and set `ANTHROPIC_API_KEY` (export it in your shell). **Without a
 key they print the exact prompt they *would* send**, so you can still follow
 along and see the inputs — you just don't get the generated answer.
 

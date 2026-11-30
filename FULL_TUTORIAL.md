@@ -2199,8 +2199,9 @@ flowchart LR
 
 **Shift left, then enforce:** most problems are caught on your laptop or in the
 PR (`make scan`, conftest, Kubescape). Whatever slips through is refused at the
-cluster door (Pod Security, Gatekeeper, signature verification). And the
-running app is still tested from the outside (ZAP).
+cluster door (Pod Security, Gatekeeper). The CD pipeline verifies each image's
+signature before it deploys. And the running app is still tested from the
+outside (ZAP).
 
 ### Every attack, and what stops it now
 
@@ -2499,7 +2500,7 @@ defend a system.
 
 And three AI tools (in `ai/`) that read those signals. They use Claude
 (`claude-opus-5-5`); install the SDK (`python3 -m pip install anthropic`, ideally
-in a virtualenv) and set `ANTHROPIC_API_KEY` or run `ant auth login`. **Without a
+in a virtualenv) and set `ANTHROPIC_API_KEY` (export it in your shell). **Without a
 key they print the exact prompt they *would* send**, so you can still follow
 along and see the inputs — you just don't get the generated answer.
 

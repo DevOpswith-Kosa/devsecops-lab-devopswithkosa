@@ -357,8 +357,9 @@ flowchart LR
 
 **Shift left, then enforce:** most problems are caught on your laptop or in the
 PR (`make scan`, conftest, Kubescape). Whatever slips through is refused at the
-cluster door (Pod Security, Gatekeeper, signature verification). And the
-running app is still tested from the outside (ZAP).
+cluster door (Pod Security, Gatekeeper). The CD pipeline verifies each image's
+signature before it deploys. And the running app is still tested from the
+outside (ZAP).
 
 ### Every attack, and what stops it now
 

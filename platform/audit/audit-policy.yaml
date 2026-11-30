@@ -13,8 +13,10 @@ rules:
     resources:
       - group: ""
         resources: ["pods/exec", "pods/attach", "pods/portforward"]
-  # Reading or listing Secrets.
-  - level: Request
+  # Reading or listing Secrets. Metadata only (who, which Secret, when), never
+  # Request: a create/update request body would put the secret values
+  # themselves into the log.
+  - level: Metadata
     resources:
       - group: ""
         resources: ["secrets"]

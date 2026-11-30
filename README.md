@@ -96,7 +96,7 @@ You install only **docker, kind, kubectl, git, make, gh**.
 ## Prerequisites
 
 Docker (Desktop or engine), ~8 GB RAM free, kind ≥ 0.33, kubectl, GitHub CLI.
-For the AI labs, a Claude credential (`ANTHROPIC_API_KEY` or `ant auth login`) —
+For the AI labs, a Claude credential (`ANTHROPIC_API_KEY`) —
 without one, the AI tools print the prompt they would send, so you can still
 follow along.
 
