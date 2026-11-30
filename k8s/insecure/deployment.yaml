@@ -66,8 +66,12 @@ spec:
             #     hardened k8s/base deployment never sets this.
             - name: INSECURE_MODE
               value: "1"
-          # (!) no securityContext at all: runs as root (uid 0), root
-          #     filesystem is writable, every Linux capability is kept,
-          #     privilege escalation is allowed, no seccomp profile.
+          # (!) runs as root: the image's Dockerfile sets USER 10001, and this
+          #     overrides it back to uid 0 ("it only works as root" fix).
+          # (!) and nothing else: root filesystem is writable, every Linux
+          #     capability is kept, privilege escalation is allowed, no
+          #     seccomp profile.
+          securityContext:
+            runAsUser: 0
           # (!) no resource limits: a miner dropped in here can eat the node.
           # (!) no readiness/liveness probes.

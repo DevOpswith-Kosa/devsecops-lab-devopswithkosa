@@ -13,7 +13,8 @@ defend a system.
 - the **scanners** from Part 3 — their findings (in a format called **SARIF**).
 
 And three AI tools (in `ai/`) that read those signals. They use Claude
-(`claude-opus-5-5`); set `ANTHROPIC_API_KEY` or run `ant auth login`. **Without a
+(`claude-opus-5-5`); install the SDK (`python3 -m pip install anthropic`, ideally
+in a virtualenv) and set `ANTHROPIC_API_KEY` or run `ant auth login`. **Without a
 key they print the exact prompt they *would* send**, so you can still follow
 along and see the inputs — you just don't get the generated answer.
 
@@ -71,6 +72,7 @@ you get an AI diagnosis. `30-ai-build-doctor.yml` runs on any CI failure and
 posts a root-cause + fix comment. Try it locally against any failing log:
 
 ```bash
+mkdir -p reports                          # tee needs the folder to exist
 make scan 2>&1 | tee reports/build.log    # (fails if a scanner finds something)
 make ai-doctor LOG=reports/build.log
 ```

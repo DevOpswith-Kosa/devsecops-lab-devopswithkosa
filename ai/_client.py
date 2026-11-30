@@ -76,5 +76,10 @@ def notify(title: str, body: str, *, labels: str = "ai,incident") -> None:
                  "--label", labels, "--body", body],
                 check=True, capture_output=True, text=True, timeout=30)
             print("(opened a GitHub issue)")
+        except subprocess.CalledProcessError as e:
+            # Most common cause: the labels don't exist yet in the repo.
+            print(f"(GitHub issue not opened: {(e.stderr or '').strip()[:200]}"
+                  f" -- create the labels with: gh label create <name>  for each of: {labels})",
+                  file=sys.stderr)
         except Exception:  # noqa: BLE001 - gh may be absent or unauthenticated
             pass
